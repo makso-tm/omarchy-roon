@@ -85,20 +85,29 @@ shown in the card. **Escape** closes the card.
 
 ### Keyboard shortcuts
 
-The widget answers shell IPC on the target `io.github.makso-tm.roon`, acting
-on the zone it shows: `playPause`, `next`, `previous`, and `toggle` (open or
-close the card). Each returns `ok`, or `unhandled` when no zone is connected.
+The widget answers shell IPC on the target `io.github.makso-tm.roon`:
+
+- `playPause`, `next` and `previous` act on the zone the widget shows. They
+  return `ok` once the command is sent to the bridge, or `unhandled` while no
+  zone is connected. Roon's own errors show in the card.
+- `toggle` opens or closes the card and always returns `ok`.
 
 ```bash
 omarchy-shell io.github.makso-tm.roon playPause
 ```
 
-The plugin adds no key bindings itself. To bind one, add it to
+The plugin adds no key bindings itself. To bind them, add them to
 `~/.config/hypr/bindings.lua`, for example:
 
 ```lua
 o.bind("SUPER + ALT + P", "Roon play/pause", { ipc = "io.github.makso-tm.roon.playPause" }, { locked = true })
+o.bind("SUPER + ALT + N", "Roon next track", { ipc = "io.github.makso-tm.roon.next" }, { locked = true })
+o.bind("SUPER + ALT + B", "Roon previous track", { ipc = "io.github.makso-tm.roon.previous" }, { locked = true })
+o.bind("SUPER + ALT + R", "Roon card", { ipc = "io.github.makso-tm.roon.toggle" })
 ```
+
+Check first that the keys are free (`omarchy menu keybindings --print`).
+`locked = true` keeps playback keys working on the lock screen.
 
 The media keys (`XF86AudioPlay` and friends) stay with the shell's MPRIS
 player, which does not see Roon zones on other devices.
