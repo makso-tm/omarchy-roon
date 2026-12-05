@@ -49,11 +49,8 @@ echo "wrote $UNIT"
 systemctl --user daemon-reload
 systemctl --user enable roon-bridge.service >/dev/null
 
-if grep -q '^ROON_HOST=192\.168\.x\.x' "$CONFIG_DIR/env"; then
-  echo "Set ROON_HOST in $CONFIG_DIR/env, then run: systemctl --user restart roon-bridge"
-  exit 0
-fi
-
 systemctl --user restart roon-bridge.service
 echo "roon-bridge: $(systemctl --user is-active roon-bridge.service)"
-echo "First time? In Roon: Settings > Extensions > Omarchy > Enable"
+echo "The bridge searches your network for the Roon Core; open the widget's"
+echo "card to see it or to set a fixed address. Then, in Roon:"
+echo "Settings > Extensions > Omarchy > Enable"

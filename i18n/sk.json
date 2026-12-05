@@ -2,8 +2,7 @@
   "tooltip.idle": "Roon",
   "tooltip.playing": "%1: %2",
   "status.bridgeDown": "Služba roon-bridge nebeží.",
-  "status.bridgeHint": "Spusti ju: systemctl --user start roon-bridge",
-  "status.connecting": "Pripájam sa k Roon Core na %1…",
+  "status.bridgeHint": "Nastav ho skriptom bridge/install.sh v priečinku pluginu alebo ho spusti: systemctl --user start roon-bridge",
   "status.authorize": "Povoľ rozšírenie v Roone",
   "status.authorizeHint": "Roon → Settings → Extensions → „Omarchy“ → Enable",
   "status.noZones": "Roon nemá žiadne zóny.",
@@ -33,5 +32,16 @@
   "action.groupHint": "Hrať synchronizovane s:",
   "action.noTargets": "Žiadna iná zóna nie je k dispozícii.",
   "action.noGroup": "K tejto zóne sa nedá pripojiť žiadny výstup.",
-  "error.command": "Roon odmietol: %1"
+  "error.command": "Roon odmietol: %1",
+  "conn.title": "Roon Core",
+  "conn.settings": "Pripojenie",
+  "conn.connected": "Pripojené k %1 · %2",
+  "conn.searching": "Hľadám Roon Core v tejto sieti…",
+  "conn.searchHint": "Roon hľadá len v rovnakom segmente siete. Ak je tvoj Core v inej podsieti alebo za VPN, zadaj jeho adresu.",
+  "conn.connecting": "Pripájam sa k %1…",
+  "conn.auto": "Hľadať automaticky",
+  "conn.manual": "Pevná adresa",
+  "conn.placeholder": "napr. 192.168.1.20 alebo roon-core.local",
+  "conn.apply": "Pripojiť",
+  "conn.invalid": "Zadaj názov hostiteľa alebo IPv4 adresu, prípadne s :port."
 }

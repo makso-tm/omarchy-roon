@@ -4,11 +4,26 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.1.0] - 2026-12-05
 
 ### Added
+- The bridge finds the Roon Core automatically by searching the network
+  (Roon's own discovery); no configuration is needed when the Core is on the
+  same network segment.
+- "Roon Core" settings in the widget's card (gear button, and shown on its
+  own while nothing is connected): connection status, "Find automatically"
+  or "Fixed address" with host or IPv4 address and optional port.
+- Bridge endpoint `POST /config`; the choice is saved in
+  `~/.config/roon-bridge/settings.json` and applied without a restart.
 - `preview.png` for the Omarchy marketplace, made with fictional zones,
   tracks and album art.
+
+### Changed
+- `ROON_HOST` is no longer required. In `~/.config/roon-bridge/env` it is now
+  only a default for when no address has been saved from the widget.
+- When discovery finds more than one Core, the bridge stays with the first.
+- The card is now a `KeyboardPanel` instead of a `PopupCard`, so its address
+  field takes typing; Escape closes it.
 
 ## [2.0.0] - 2026-12-05
 

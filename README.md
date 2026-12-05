@@ -51,11 +51,12 @@ from `bridge/env.example` if it does not exist, and installs and starts the
 `roon-bridge` user service. It does not change the bar or any other
 configuration.
 
-Then:
+The bridge then searches your network for the Roon Core. In Roon, open
+**Settings → Extensions** and **Enable** “Omarchy”.
 
-1. Set `ROON_HOST` in `~/.config/roon-bridge/env` to your Roon Core's address
-   and run `systemctl --user restart roon-bridge`.
-2. In Roon, open **Settings → Extensions** and **Enable** “Omarchy”.
+If the Core is not found (it is on another subnet or VLAN, or behind a VPN;
+Roon's search only reaches the local network segment), open the widget's card,
+choose **Fixed address**, and enter the Core's host name or IP address.
 
 ## Update
 
@@ -74,11 +75,21 @@ the **wheel** changes the volume, **right click** switches to the next zone.
 
 ## Configuration
 
-`~/.config/roon-bridge/env`:
+**Finding the Roon Core.** Open the card and use the gear button (the settings
+also show on their own while nothing is connected):
 
-- `ROON_HOST`: the Roon Core address (required; Roon's discovery does not cross subnets)
-- `ROON_PORT`: default `9330`
-- `BRIDGE_PORT`: default `47811`
+- **Find automatically** (default): Roon's own discovery on the local network.
+- **Fixed address**: a host name or IPv4 address, with an optional `:port`
+  (default `9330`), such as `192.168.1.20` or `roon-core.local:9330`.
+
+The choice is saved in `~/.config/roon-bridge/settings.json` and applied at
+once. Switching between the two keeps the pairing, so Roon does not ask again.
+
+`~/.config/roon-bridge/env` (see `bridge/env.example`), all optional:
+
+- `ROON_HOST`, `ROON_PORT`: a default fixed address, used only while
+  `settings.json` does not exist
+- `BRIDGE_PORT`: the bridge's local port, default `47811`
 
 Widget options in `~/.config/omarchy/shell.json`: `bridge` (a local
 `http://127.0.0.1:<port>` or `http://localhost:<port>` URL only) and
@@ -97,11 +108,14 @@ cache stay in place. Finally, disable or remove “Omarchy” under
 
 ## What it touches
 
-- **Network:** the bridge connects only to `ROON_HOST`. Its HTTP API listens on
+- **Network:** until it finds a Core, the bridge sends Roon's discovery queries
+  (UDP port 9003, broadcast and multicast 239.255.90.90) on the local network,
+  unless a fixed address is set. It connects only to that one Core. Its HTTP API listens on
   `127.0.0.1` only and rejects requests that carry an `Origin` header or a
   foreign `Host`, so web pages cannot drive it.
 - **Background process:** the `roon-bridge` systemd user service (no root, no sudo).
-- **Files:** `~/.config/roon-bridge/env`, `~/.config/systemd/user/roon-bridge.service`,
+- **Files:** `~/.config/roon-bridge/env`, `~/.config/roon-bridge/settings.json`,
+  `~/.config/systemd/user/roon-bridge.service`,
   the pairing token in `~/.local/state/roon-bridge/config.json`, and album art in
   `~/.cache/roon-bridge/`.
 - **Shell:** the widget shows Roon's text as plain text and only talks to the local bridge.
@@ -113,6 +127,8 @@ cache stay in place. Finally, disable or remove “Omarchy” under
 - `GET /image/<key>?s=<32-512>`: album art as JPEG
 - `POST /command` with `{"op": ...}`: `control`, `seek`, `volume`, `mute`,
   `settings`, `transfer`, `group` or `ungroup`
+- `POST /config` with `{"host": "", "port": 9330}`: an empty host searches the
+  network, otherwise the bridge connects to that address; saved and applied at once
 
 ## License
 

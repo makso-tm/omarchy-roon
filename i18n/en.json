@@ -2,8 +2,7 @@
   "tooltip.idle": "Roon",
   "tooltip.playing": "%1: %2",
   "status.bridgeDown": "The roon-bridge service is not running.",
-  "status.bridgeHint": "Start it with: systemctl --user start roon-bridge",
-  "status.connecting": "Connecting to Roon Core at %1…",
+  "status.bridgeHint": "Set it up with bridge/install.sh in the plugin folder, or start it: systemctl --user start roon-bridge",
   "status.authorize": "Allow the extension in Roon",
   "status.authorizeHint": "Roon → Settings → Extensions → “Omarchy” → Enable",
   "status.noZones": "Roon has no zones.",
@@ -33,5 +32,16 @@
   "action.groupHint": "Play in sync with:",
   "action.noTargets": "No other zone is available.",
   "action.noGroup": "No output can join this zone.",
-  "error.command": "Roon refused: %1"
+  "error.command": "Roon refused: %1",
+  "conn.title": "Roon Core",
+  "conn.settings": "Connection",
+  "conn.connected": "Connected to %1 · %2",
+  "conn.searching": "Searching this network for a Roon Core…",
+  "conn.searchHint": "Roon's search only reaches devices on the same network segment. If your Core is on another subnet or behind a VPN, enter its address.",
+  "conn.connecting": "Connecting to %1…",
+  "conn.auto": "Find automatically",
+  "conn.manual": "Fixed address",
+  "conn.placeholder": "e.g. 192.168.1.20 or roon-core.local",
+  "conn.apply": "Connect",
+  "conn.invalid": "Enter a host name or an IPv4 address, optionally with :port."
 }
