@@ -83,6 +83,26 @@ Roon: artist → albums → tracks. Albums and tracks offer Roon's own actions:
 **Play Now**, **Add Next**, **Queue**, **Start Radio**. They act on the zone
 shown in the card. **Escape** closes the card.
 
+### Keyboard shortcuts
+
+The widget answers shell IPC on the target `io.github.makso-tm.roon`, acting
+on the zone it shows: `playPause`, `next`, `previous`, and `toggle` (open or
+close the card). Each returns `ok`, or `unhandled` when no zone is connected.
+
+```bash
+omarchy-shell io.github.makso-tm.roon playPause
+```
+
+The plugin adds no key bindings itself. To bind one, add it to
+`~/.config/hypr/bindings.lua`, for example:
+
+```lua
+o.bind("SUPER + ALT + P", "Roon play/pause", { ipc = "io.github.makso-tm.roon.playPause" }, { locked = true })
+```
+
+The media keys (`XF86AudioPlay` and friends) stay with the shell's MPRIS
+player, which does not see Roon zones on other devices.
+
 ## Configuration
 
 **Finding the Roon Core.** Open the card and use the gear button (the settings
