@@ -10,7 +10,7 @@ import "Model.js" as Model
 // ~/.local/share/roon-bridge/bridge.js), which holds the Roon connection.
 BarWidget {
   id: root
-  moduleName: "makso.roon"
+  moduleName: "io.github.makso-tm.roon"
 
   Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
   function t(key) { return strings.t(key) }

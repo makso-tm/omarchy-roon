@@ -4,6 +4,24 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-05
+
+### Changed
+- **Breaking:** the plugin ID is now `io.github.makso-tm.roon` (was `makso.roon`).
+  Remove the old widget from the bar and add the new one.
+- Repository layout follows the Omarchy marketplace: `manifest.json` and the
+  QML files sit in the repository root, so `omarchy plugin add <url>` installs it.
+- The bridge is set up with `bridge/install.sh`, which writes the systemd unit
+  for wherever the plugin is installed and no longer changes the bar.
+- `fetch-deps.sh` checks out each pinned commit detached and verifies it.
+
+### Added
+- MIT `LICENSE`, `bridge/uninstall.sh` (with `--purge`), and README sections on
+  requirements, dependencies, update, removal and what the plugin touches.
+
+### Removed
+- Top-level `install.sh` and `systemd/roon-bridge.service`.
+
 ## [1.0.0] - 2026-12-05
 
 ### Added
