@@ -4,6 +4,26 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2026-12-05
+
+### Added
+- Library search in the card (search button): searches the Roon library,
+  drills into artists, albums and tracks, and runs Roon's actions (Play Now,
+  Add Next, Queue, Start Radio) on the card's zone. Album art in the results.
+- Bridge endpoint `POST /browse` using Roon's browse service.
+- Dependency `node-roon-api-browse`, pinned like the others.
+- New `preview.png`: the player with the connection settings, and library
+  search (fictional zones, tracks and artwork).
+
+### Changed
+- `install.sh` fetches the dependencies again whenever `fetch-deps.sh` pins a
+  different set, so a plain re-run after `omarchy plugin update` is enough.
+
+### Upgrade notes
+- The extension now also uses Roon's browse service, so Roon asks to enable
+  it again: **Settings → Extensions → Omarchy → Enable**.
+- Run `bridge/install.sh` after updating, to fetch the new dependency.
+
 ## [2.1.0] - 2026-12-05
 
 ### Added

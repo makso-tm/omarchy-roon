@@ -8,6 +8,7 @@
 //   GET  /image/<key>?s=N album art as JPEG, cached in ~/.cache/roon-bridge
 //   POST /command         {"op": ..., ...}, see handleCommand()
 //   POST /config          {"host": "" | "<address>", "port": 9330}
+//   POST /browse          library search and browsing, see handleBrowse()
 //
 // Finding the Roon Core: by default the bridge searches the local network
 // (Roon's own discovery). A fixed address is used instead when one is saved
@@ -26,6 +27,7 @@ const RoonApi = require("node-roon-api");
 const RoonApiStatus = require("node-roon-api-status");
 const RoonApiTransport = require("node-roon-api-transport");
 const RoonApiImage = require("node-roon-api-image");
+const RoonApiBrowse = require("node-roon-api-browse");
 
 const DEFAULT_ROON_PORT = 9330;
 const BRIDGE_PORT = parseInt(process.env.BRIDGE_PORT || "47811", 10);
@@ -85,6 +87,7 @@ const quietLogger = { log: () => {} };
 let core = null;          // set once Roon has authorized the extension
 let transport = null;
 let image = null;
+let browse = null;
 let openSockets = 0;      // open Core connections, maybe still waiting for authorization
 let coreHost = "";        // address of the paired Core
 let zones = {};           // zone_id -> zone, as Roon sends it
@@ -112,6 +115,7 @@ const roon = new RoonApi({
     coreHost = c.moo && c.moo.transport ? String(c.moo.transport.host || "") : "";
     transport = c.services.RoonApiTransport;
     image = c.services.RoonApiImage;
+    browse = c.services.RoonApiBrowse;
     zones = {};
     queues = {};
     queueSubs = {};
@@ -128,6 +132,7 @@ const roon = new RoonApi({
     coreHost = "";
     transport = null;
     image = null;
+    browse = null;
     zones = {};
     queues = {};
     queueSubs = {};
@@ -138,7 +143,7 @@ roon.logger = quietLogger;
 
 const status = new RoonApiStatus(roon);
 roon.init_services({
-  required_services: [RoonApiTransport, RoonApiImage],
+  required_services: [RoonApiTransport, RoonApiImage, RoonApiBrowse],
   provided_services: [status],
 });
 
@@ -435,6 +440,109 @@ function handleCommand(cmd, done) {
   }
 }
 
+// --------------------------------------------------------------- browse ---
+
+// Roon keeps the browse position on the Core, one stack per hierarchy. The
+// widget searches ("search" hierarchy) and drills into results from there.
+const HIERARCHY = "search";
+const PAGE = 100;
+const ITEM_HINTS = ["action", "action_list", "list", "header"];
+
+// Roon marks links in browse text as [[id|label]]; keep the label.
+function browseText(v) {
+  return text(v).replace(/\[\[[^\]|]*\|([^\]]*)\]\]/g, "$1");
+}
+
+function browseItem(i) {
+  return {
+    title: browseText(i.title),
+    subtitle: browseText(i.subtitle),
+    image: imageKey(i.image_key),
+    itemKey: typeof i.item_key === "string" && i.item_key.length <= 512 ? i.item_key : "",
+    hint: ITEM_HINTS.includes(i.hint) ? i.hint : "",
+  };
+}
+
+function browseList(l) {
+  l = l || {};
+  return {
+    title: browseText(l.title),
+    subtitle: browseText(l.subtitle),
+    level: num(l.level) || 0,
+    count: num(l.count) || 0,
+    hint: l.hint === "action_list" ? "action_list" : "",
+  };
+}
+
+// The browse session is shared state on the Core: run one request at a time.
+let browseQueue = Promise.resolve();
+function serialized(fn) {
+  const run = browseQueue.then(() => new Promise(resolve => fn(resolve)));
+  browseQueue = run.catch(() => {});
+  return run;
+}
+
+function loadPage(offset, done) {
+  browse.load({ hierarchy: HIERARCHY, offset, count: PAGE }, (err, body) => {
+    if (err || !body) return done(502, { error: String(err || "load failed") });
+    done(200, {
+      type: "list",
+      list: browseList(body.list),
+      offset: num(body.offset) || 0,
+      items: (body.items || []).slice(0, PAGE).map(browseItem),
+    });
+  });
+}
+
+function afterBrowse(err, body, done) {
+  if (err || !body) return done(502, { error: String(err || "browse failed") });
+  switch (body.action) {
+    case "list":
+      return loadPage(0, done);
+    case "message":
+      return done(200, { type: "message", message: text(body.message), isError: !!body.is_error });
+    case "replace_item":
+    case "remove_item":
+      // Reload the level the item was on.
+      return browse.browse({ hierarchy: HIERARCHY }, (e, b) => e ? done(502, { error: String(e) }) : loadPage(0, done));
+    default:
+      return done(200, { type: "none" });
+  }
+}
+
+function handleBrowse(req, done) {
+  if (!browse) return done(503, { error: "not connected to Roon" });
+  const opts = { hierarchy: HIERARCHY };
+  if (req.zone !== undefined) {
+    if (!zoneById(req.zone)) return done(400, { error: "unknown zone" });
+    opts.zone_or_output_id = req.zone;
+  }
+  switch (req.op) {
+    case "search": {
+      const query = typeof req.query === "string" ? req.query.trim() : "";
+      if (!query || query.length > 200) return done(400, { error: "bad query" });
+      return serialized(resolve => browse.browse(Object.assign(opts, { pop_all: true, input: query }),
+        (err, body) => afterBrowse(err, body, (c, r) => { done(c, r); resolve(); })));
+    }
+    case "open": {
+      if (typeof req.itemKey !== "string" || !req.itemKey || req.itemKey.length > 512) return done(400, { error: "bad item" });
+      return serialized(resolve => browse.browse(Object.assign(opts, { item_key: req.itemKey }),
+        (err, body) => afterBrowse(err, body, (c, r) => { done(c, r); resolve(); })));
+    }
+    case "back": {
+      return serialized(resolve => browse.browse(Object.assign(opts, { pop_levels: 1 }),
+        (err, body) => afterBrowse(err, body, (c, r) => { done(c, r); resolve(); })));
+    }
+    case "more": {
+      const offset = req.offset;
+      if (!Number.isInteger(offset) || offset < 0 || offset > 100000) return done(400, { error: "bad offset" });
+      return serialized(resolve => loadPage(offset, (c, r) => { done(c, r); resolve(); }));
+    }
+    default:
+      return done(400, { error: "unknown op" });
+  }
+}
+
 // --------------------------------------------------------------- images ---
 
 function pruneCache() {
@@ -527,6 +635,13 @@ const server = http.createServer((req, res) => {
       try { applySettings(host, port); } catch (e) { return send(res, 500, "could not save settings"); }
       send(res, 200, "ok");
     });
+  }
+
+  if (req.method === "POST" && url.pathname === "/browse") {
+    return readJson(req, res, body => handleBrowse(body, (code, result) => {
+      res.writeHead(code, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(result) + "\n");
+    }));
   }
 
   if (req.method === "POST" && url.pathname === "/command") {

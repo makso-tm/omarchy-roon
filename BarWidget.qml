@@ -47,6 +47,7 @@ BarWidget {
   property string configuredHost: ""
   property int configuredPort: 9330
   property bool settingsOpen: false
+  property string view: "player"        // "player" or "search"
   property var zones: []
   property var seekByZone: ({})
   property string lastError: ""
@@ -68,7 +69,7 @@ BarWidget {
 
   property bool popupOpen: false
   property string drawer: ""   // "", "transfer" or "group"
-  function close() { popupOpen = false; drawer = ""; settingsOpen = false }
+  function close() { popupOpen = false; drawer = ""; settingsOpen = false; view = "player" }
 
   function selectZone(z) {
     if (!z) return
@@ -126,6 +127,22 @@ BarWidget {
   }
 
   function command(payload) { post("/command", payload) }
+
+  // Library browsing; `done(ok, result)` gets the bridge's parsed reply.
+  function browse(payload, done) {
+    var xhr = new XMLHttpRequest()
+    xhr.onreadystatechange = function() {
+      if (xhr.readyState !== XMLHttpRequest.DONE) return
+      var result = null
+      if (xhr.status === 200 && xhr.responseText.length < 2 * 1024 * 1024) {
+        try { result = JSON.parse(xhr.responseText) } catch (e) { result = null }
+      }
+      done(result !== null && typeof result === "object", result)
+    }
+    xhr.open("POST", root.bridge + "/browse")
+    xhr.setRequestHeader("Content-Type", "application/json")
+    xhr.send(JSON.stringify(payload))
+  }
 
   function post(path, payload) {
     var xhr = new XMLHttpRequest()
@@ -271,7 +288,7 @@ BarWidget {
 
         Flow {
           id: zoneFlow
-          width: parent.width - settingsButton.width - parent.spacing
+          width: parent.width - searchButton.width - settingsButton.width - parent.spacing * 2
           spacing: Style.space(4)
 
           Repeater {
@@ -287,6 +304,21 @@ BarWidget {
               bordered: selected
               onClicked: { root.drawer = ""; root.selectZone(modelData) }
             }
+          }
+        }
+
+        Button {
+          id: searchButton
+          visible: root.paired
+          width: visible ? implicitWidth : 0
+          iconText: "\u{F0349}"
+          tooltipText: strings.t("search.title")
+          foreground: root.fg
+          selected: root.view === "search"
+          opacity: selected ? 1 : 0.55
+          onClicked: {
+            root.view = root.view === "search" ? "player" : "search"
+            if (root.view === "search") searchView.focusField()
           }
         }
 
@@ -311,303 +343,320 @@ BarWidget {
 
       PanelSeparator { visible: connection.visible && !!root.zone; foreground: root.fg }
 
-      // Now playing.
-      Row {
+      SearchView {
+        id: searchView
+        width: parent.width
+        owner: root
+        strings: strings
+        visible: root.paired && root.view === "search"
+      }
+
+      // The player: everything below the header while not searching.
+      Column {
+        id: playerView
         width: parent.width
         spacing: Style.space(10)
-        visible: !!root.zone
+        visible: root.view === "player"
 
-        BorderSurface {
-          id: artFrame
-          width: Style.space(72)
-          height: Style.space(72)
-          radius: Style.spacing.labelGap
-          color: Style.normalFillFor(root.fg, Commons.Color.accent)
-          borderSpec: Border.controlSpec("normal", root.fg, Commons.Color.accent)
-
-          SizedImage {
-            id: art
-            anchors.fill: parent
-            anchors.margins: Style.space(2)
-            crop: true
-            url: popup.visible && root.np && root.np.image ? root.bridge + "/image/" + root.np.image + "?s=160" : ""
-            visible: String(url) !== ""
-          }
-          Text {
-            textFormat: Text.PlainText
-            anchors.centerIn: parent
-            visible: art.status !== Image.Ready
-            text: "\u{F075A}"
-            color: root.fg
-            font.family: root.fontFamily
-            font.pixelSize: Style.font.displayLarge
-          }
-        }
-
-        Column {
-          width: parent.width - artFrame.width - parent.spacing
-          spacing: Style.space(3)
-          anchors.verticalCenter: parent.verticalCenter
-
-          Label {
-            width: parent.width
-            font.pixelSize: Style.font.subtitle
-            font.bold: true
-            text: root.np ? root.np.title : strings.t("zone.nothing")
-          }
-          Label {
-            width: parent.width
-            color: Qt.darker(root.fg, 1.3)
-            font.pixelSize: Style.font.bodySmall
-            visible: text !== ""
-            text: root.np ? root.np.artist : ""
-          }
-          Label {
-            width: parent.width
-            color: root.fgDim
-            font.pixelSize: Style.font.caption
-            visible: text !== ""
-            text: root.np ? root.np.album : ""
-          }
-          Label {
-            width: parent.width
-            color: root.fgDim
-            font.pixelSize: Style.font.caption
-            text: root.zone ? root.zone.name + "  ·  " + strings.t("zone.state." + (root.zone.state || "stopped")) : ""
-          }
-        }
-      }
-
-      // Seek.
-      Row {
-        width: parent.width
-        spacing: Style.space(8)
-        visible: !!root.np && typeof root.np.length === "number" && root.np.length > 0
-        LayoutMirroring.enabled: false
-        LayoutMirroring.childrenInherit: true
-
-        Label {
-          id: elapsed
-          anchors.verticalCenter: parent.verticalCenter
-          font.pixelSize: Style.font.caption
-          color: root.fgDim
-          font.features: { "tnum": 1 }
-          text: Model.formatTime(seekSlider.dragging ? seekSlider.liveValue : root.seek)
-        }
-        PanelSlider {
-          id: seekSlider
-          bar: root.bar
-          anchors.verticalCenter: parent.verticalCenter
-          width: parent.width - elapsed.implicitWidth - total.implicitWidth - parent.spacing * 2
-          minimum: 0
-          maximum: root.np && root.np.length ? root.np.length : 1
-          step: 1
-          value: root.seek
-          enabled: !!(root.zone && root.zone.canSeek)
-          onReleased: function(v) { if (root.zone) root.command({ op: "seek", zone: root.zone.id, seconds: v }) }
-        }
-        Label {
-          id: total
-          anchors.verticalCenter: parent.verticalCenter
-          font.pixelSize: Style.font.caption
-          color: root.fgDim
-          font.features: { "tnum": 1 }
-          text: Model.formatTime(root.np ? root.np.length : null)
-        }
-      }
-
-      // Transport.
-      Row {
-        anchors.horizontalCenter: parent.horizontalCenter
-        spacing: Style.space(4)
-        visible: !!root.zone
-        LayoutMirroring.enabled: false
-        LayoutMirroring.childrenInherit: true
-
-        Button {
-          iconText: root.zone && root.zone.shuffle ? "\u{F049F}" : "\u{F049E}"
-          tooltipText: strings.t("control.shuffle")
-          foreground: root.fg
-          selected: !!(root.zone && root.zone.shuffle)
-          opacity: selected ? 1 : 0.55
-          onClicked: root.command({ op: "settings", zone: root.zone.id, shuffle: !root.zone.shuffle })
-        }
-        Button {
-          iconText: "\u{F04AE}"
-          tooltipText: strings.t("control.previous")
-          foreground: root.fg
-          enabled: !!(root.zone && root.zone.canPrevious)
-          opacity: enabled ? 1 : 0.4
-          onClicked: root.control("previous")
-        }
-        Button {
-          iconText: root.isPlaying ? "\u{F03E4}" : "\u{F040A}"
-          tooltipText: strings.t("control.playPause")
-          foreground: root.fg
-          iconSize: Style.font.iconLarge
-          horizontalPadding: Style.spacing.panelGap
-          enabled: !!(root.zone && (root.zone.canPlay || root.zone.canPause))
-          opacity: enabled ? 1 : 0.4
-          onClicked: root.control("playpause")
-        }
-        Button {
-          iconText: "\u{F04AD}"
-          tooltipText: strings.t("control.next")
-          foreground: root.fg
-          enabled: !!(root.zone && root.zone.canNext)
-          opacity: enabled ? 1 : 0.4
-          onClicked: root.control("next")
-        }
-        Button {
-          readonly property string loop: (root.zone && root.zone.loop) || "disabled"
-          iconText: loop === "loop_one" ? "\u{F0458}" : loop === "loop" ? "\u{F0456}" : "\u{F0457}"
-          tooltipText: strings.t("control.loop." + loop)
-          foreground: root.fg
-          selected: loop !== "disabled"
-          opacity: selected ? 1 : 0.55
-          onClicked: root.command({ op: "settings", zone: root.zone.id, loop: Model.nextLoop(loop) })
-        }
-        Button {
-          iconText: "\u{F0439}"
-          tooltipText: strings.t("control.radio")
-          foreground: root.fg
-          selected: !!(root.zone && root.zone.radio)
-          opacity: selected ? 1 : 0.55
-          onClicked: root.command({ op: "settings", zone: root.zone.id, radio: !root.zone.radio })
-        }
-      }
-
-      // Volume, one row per output that has it.
-      PanelSeparator { visible: root.volumeOutputs.length > 0; foreground: root.fg }
-
-      Column {
-        width: parent.width
-        spacing: Style.space(4)
-        visible: root.volumeOutputs.length > 0
-
-        Repeater {
-          model: root.volumeOutputs
-          VolumeRow {
-            required property var modelData
-            width: parent.width
-            output: modelData
-            owner: root
-            showName: root.zone && root.zone.outputs.length > 1
-          }
-        }
-      }
-
-      // Up next.
-      Column {
-        width: parent.width
-        spacing: Style.space(3)
-        visible: !!root.zone && root.zone.queue.length > 1
-
-        PanelSeparator { foreground: root.fg }
-        Label {
-          font.pixelSize: Style.font.caption
-          font.bold: true
-          color: root.fgDim
-          text: strings.t("queue.title")
-        }
-        Repeater {
-          // The first queue item is the one playing now.
-          model: root.zone ? root.zone.queue.slice(1, 4) : []
-          Row {
-            required property var modelData
-            width: parent.width
-            spacing: Style.space(8)
-            Label {
-              id: queueLen
-              font.pixelSize: Style.font.caption
-              color: root.fgDim
-              text: Model.formatTime(modelData.length)
-            }
-            Label {
-              width: parent.width - queueLen.width - parent.spacing
-              font.pixelSize: Style.font.bodySmall
-              text: modelData.title + (modelData.artist ? "  ·  " + modelData.artist : "")
-            }
-          }
-        }
-      }
-
-      // Transfer and group.
-      Column {
-        width: parent.width
-        spacing: Style.space(6)
-        visible: !!root.zone && root.zones.length > 0
-
-        PanelSeparator { foreground: root.fg }
-
+        // Now playing.
         Row {
-          spacing: Style.space(6)
-          Button {
-            iconText: "\u{F04E1}"
-            text: strings.t("action.transfer")
-            fontSize: Style.font.bodySmall
-            iconSize: Style.font.body
-            foreground: root.fg
-            selected: root.drawer === "transfer"
-            bordered: true
-            onClicked: root.drawer = root.drawer === "transfer" ? "" : "transfer"
+          width: parent.width
+          spacing: Style.space(10)
+          visible: !!root.zone
+
+          BorderSurface {
+            id: artFrame
+            width: Style.space(72)
+            height: Style.space(72)
+            radius: Style.spacing.labelGap
+            color: Style.normalFillFor(root.fg, Commons.Color.accent)
+            borderSpec: Border.controlSpec("normal", root.fg, Commons.Color.accent)
+
+            SizedImage {
+              id: art
+              anchors.fill: parent
+              anchors.margins: Style.space(2)
+              crop: true
+              url: popup.visible && root.np && root.np.image ? root.bridge + "/image/" + root.np.image + "?s=160" : ""
+              visible: String(url) !== ""
+            }
+            Text {
+              textFormat: Text.PlainText
+              anchors.centerIn: parent
+              visible: art.status !== Image.Ready
+              text: "\u{F075A}"
+              color: root.fg
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.displayLarge
+            }
           }
-          Button {
-            iconText: "\u{F0339}"
-            text: strings.t("action.group")
-            fontSize: Style.font.bodySmall
-            iconSize: Style.font.body
-            foreground: root.fg
-            selected: root.drawer === "group"
-            bordered: true
-            onClicked: root.drawer = root.drawer === "group" ? "" : "group"
+
+          Column {
+            width: parent.width - artFrame.width - parent.spacing
+            spacing: Style.space(3)
+            anchors.verticalCenter: parent.verticalCenter
+
+            Label {
+              width: parent.width
+              font.pixelSize: Style.font.subtitle
+              font.bold: true
+              text: root.np ? root.np.title : strings.t("zone.nothing")
+            }
+            Label {
+              width: parent.width
+              color: Qt.darker(root.fg, 1.3)
+              font.pixelSize: Style.font.bodySmall
+              visible: text !== ""
+              text: root.np ? root.np.artist : ""
+            }
+            Label {
+              width: parent.width
+              color: root.fgDim
+              font.pixelSize: Style.font.caption
+              visible: text !== ""
+              text: root.np ? root.np.album : ""
+            }
+            Label {
+              width: parent.width
+              color: root.fgDim
+              font.pixelSize: Style.font.caption
+              text: root.zone ? root.zone.name + "  ·  " + strings.t("zone.state." + (root.zone.state || "stopped")) : ""
+            }
           }
         }
+
+        // Seek.
+        Row {
+          width: parent.width
+          spacing: Style.space(8)
+          visible: !!root.np && typeof root.np.length === "number" && root.np.length > 0
+          LayoutMirroring.enabled: false
+          LayoutMirroring.childrenInherit: true
+
+          Label {
+            id: elapsed
+            anchors.verticalCenter: parent.verticalCenter
+            font.pixelSize: Style.font.caption
+            color: root.fgDim
+            font.features: { "tnum": 1 }
+            text: Model.formatTime(seekSlider.dragging ? seekSlider.liveValue : root.seek)
+          }
+          PanelSlider {
+            id: seekSlider
+            bar: root.bar
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - elapsed.implicitWidth - total.implicitWidth - parent.spacing * 2
+            minimum: 0
+            maximum: root.np && root.np.length ? root.np.length : 1
+            step: 1
+            value: root.seek
+            enabled: !!(root.zone && root.zone.canSeek)
+            onReleased: function(v) { if (root.zone) root.command({ op: "seek", zone: root.zone.id, seconds: v }) }
+          }
+          Label {
+            id: total
+            anchors.verticalCenter: parent.verticalCenter
+            font.pixelSize: Style.font.caption
+            color: root.fgDim
+            font.features: { "tnum": 1 }
+            text: Model.formatTime(root.np ? root.np.length : null)
+          }
+        }
+
+        // Transport.
+        Row {
+          anchors.horizontalCenter: parent.horizontalCenter
+          spacing: Style.space(4)
+          visible: !!root.zone
+          LayoutMirroring.enabled: false
+          LayoutMirroring.childrenInherit: true
+
+          Button {
+            iconText: root.zone && root.zone.shuffle ? "\u{F049F}" : "\u{F049E}"
+            tooltipText: strings.t("control.shuffle")
+            foreground: root.fg
+            selected: !!(root.zone && root.zone.shuffle)
+            opacity: selected ? 1 : 0.55
+            onClicked: root.command({ op: "settings", zone: root.zone.id, shuffle: !root.zone.shuffle })
+          }
+          Button {
+            iconText: "\u{F04AE}"
+            tooltipText: strings.t("control.previous")
+            foreground: root.fg
+            enabled: !!(root.zone && root.zone.canPrevious)
+            opacity: enabled ? 1 : 0.4
+            onClicked: root.control("previous")
+          }
+          Button {
+            iconText: root.isPlaying ? "\u{F03E4}" : "\u{F040A}"
+            tooltipText: strings.t("control.playPause")
+            foreground: root.fg
+            iconSize: Style.font.iconLarge
+            horizontalPadding: Style.spacing.panelGap
+            enabled: !!(root.zone && (root.zone.canPlay || root.zone.canPause))
+            opacity: enabled ? 1 : 0.4
+            onClicked: root.control("playpause")
+          }
+          Button {
+            iconText: "\u{F04AD}"
+            tooltipText: strings.t("control.next")
+            foreground: root.fg
+            enabled: !!(root.zone && root.zone.canNext)
+            opacity: enabled ? 1 : 0.4
+            onClicked: root.control("next")
+          }
+          Button {
+            readonly property string loop: (root.zone && root.zone.loop) || "disabled"
+            iconText: loop === "loop_one" ? "\u{F0458}" : loop === "loop" ? "\u{F0456}" : "\u{F0457}"
+            tooltipText: strings.t("control.loop." + loop)
+            foreground: root.fg
+            selected: loop !== "disabled"
+            opacity: selected ? 1 : 0.55
+            onClicked: root.command({ op: "settings", zone: root.zone.id, loop: Model.nextLoop(loop) })
+          }
+          Button {
+            iconText: "\u{F0439}"
+            tooltipText: strings.t("control.radio")
+            foreground: root.fg
+            selected: !!(root.zone && root.zone.radio)
+            opacity: selected ? 1 : 0.55
+            onClicked: root.command({ op: "settings", zone: root.zone.id, radio: !root.zone.radio })
+          }
+        }
+
+        // Volume, one row per output that has it.
+        PanelSeparator { visible: root.volumeOutputs.length > 0; foreground: root.fg }
 
         Column {
           width: parent.width
           spacing: Style.space(4)
-          visible: root.drawer !== ""
+          visible: root.volumeOutputs.length > 0
 
-          readonly property var targets: root.drawer === "transfer"
-            ? root.zones.filter(function(z) { return root.zone && z.id !== root.zone.id })
-            : Model.groupCandidates(root.zones, root.zone)
+          Repeater {
+            model: root.volumeOutputs
+            VolumeRow {
+              required property var modelData
+              width: parent.width
+              output: modelData
+              owner: root
+              showName: root.zone && root.zone.outputs.length > 1
+            }
+          }
+        }
 
+        // Up next.
+        Column {
+          width: parent.width
+          spacing: Style.space(3)
+          visible: !!root.zone && root.zone.queue.length > 1
+
+          PanelSeparator { foreground: root.fg }
           Label {
             font.pixelSize: Style.font.caption
+            font.bold: true
             color: root.fgDim
-            text: parent.targets.length === 0
-              ? strings.t(root.drawer === "transfer" ? "action.noTargets" : "action.noGroup")
-              : strings.t(root.drawer === "transfer" ? "action.transferHint" : "action.groupHint")
+            text: strings.t("queue.title")
           }
-          Flow {
+          Repeater {
+            // The first queue item is the one playing now.
+            model: root.zone ? root.zone.queue.slice(1, 4) : []
+            Row {
+              required property var modelData
+              width: parent.width
+              spacing: Style.space(8)
+              Label {
+                id: queueLen
+                font.pixelSize: Style.font.caption
+                color: root.fgDim
+                text: Model.formatTime(modelData.length)
+              }
+              Label {
+                width: parent.width - queueLen.width - parent.spacing
+                font.pixelSize: Style.font.bodySmall
+                text: modelData.title + (modelData.artist ? "  ·  " + modelData.artist : "")
+              }
+            }
+          }
+        }
+
+        // Transfer and group.
+        Column {
+          width: parent.width
+          spacing: Style.space(6)
+          visible: !!root.zone && root.zones.length > 0
+
+          PanelSeparator { foreground: root.fg }
+
+          Row {
+            spacing: Style.space(6)
+            Button {
+              iconText: "\u{F04E1}"
+              text: strings.t("action.transfer")
+              fontSize: Style.font.bodySmall
+              iconSize: Style.font.body
+              foreground: root.fg
+              selected: root.drawer === "transfer"
+              bordered: true
+              onClicked: root.drawer = root.drawer === "transfer" ? "" : "transfer"
+            }
+            Button {
+              iconText: "\u{F0339}"
+              text: strings.t("action.group")
+              fontSize: Style.font.bodySmall
+              iconSize: Style.font.body
+              foreground: root.fg
+              selected: root.drawer === "group"
+              bordered: true
+              onClicked: root.drawer = root.drawer === "group" ? "" : "group"
+            }
+          }
+
+          Column {
             width: parent.width
             spacing: Style.space(4)
-            Repeater {
-              model: parent.parent.targets
-              Button {
-                required property var modelData
-                text: modelData.name
-                iconText: root.drawer === "transfer" ? "\u{F04C3}" : "\u{F0D38}"
-                fontSize: Style.font.bodySmall
-                iconSize: Style.font.body
-                foreground: root.fg
-                bordered: true
-                onClicked: {
-                  if (root.drawer === "transfer") {
-                    root.command({ op: "transfer", from: root.zone.id, to: modelData.id })
-                    root.selectZone(modelData)
-                  } else {
-                    var ids = root.zone.outputs.map(function(o) { return o.id })
-                    ids.push(modelData.id)
-                    root.command({ op: "group", outputs: ids })
+            visible: root.drawer !== ""
+
+            readonly property var targets: root.drawer === "transfer"
+              ? root.zones.filter(function(z) { return root.zone && z.id !== root.zone.id })
+              : Model.groupCandidates(root.zones, root.zone)
+
+            Label {
+              font.pixelSize: Style.font.caption
+              color: root.fgDim
+              text: parent.targets.length === 0
+                ? strings.t(root.drawer === "transfer" ? "action.noTargets" : "action.noGroup")
+                : strings.t(root.drawer === "transfer" ? "action.transferHint" : "action.groupHint")
+            }
+            Flow {
+              width: parent.width
+              spacing: Style.space(4)
+              Repeater {
+                model: parent.parent.targets
+                Button {
+                  required property var modelData
+                  text: modelData.name
+                  iconText: root.drawer === "transfer" ? "\u{F04C3}" : "\u{F0D38}"
+                  fontSize: Style.font.bodySmall
+                  iconSize: Style.font.body
+                  foreground: root.fg
+                  bordered: true
+                  onClicked: {
+                    if (root.drawer === "transfer") {
+                      root.command({ op: "transfer", from: root.zone.id, to: modelData.id })
+                      root.selectZone(modelData)
+                    } else {
+                      var ids = root.zone.outputs.map(function(o) { return o.id })
+                      ids.push(modelData.id)
+                      root.command({ op: "group", outputs: ids })
+                    }
+                    root.drawer = ""
                   }
-                  root.drawer = ""
                 }
               }
             }
           }
         }
+
       }
 
       Label {
