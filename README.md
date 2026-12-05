@@ -3,7 +3,7 @@
 An Omarchy shell bar widget that controls [Roon](https://roon.app) zones: what
 plays where, play/pause, previous/next, seek, shuffle, repeat, Roon Radio,
 per-output volume and mute, a queue preview, library search, zone transfer
-and grouping.
+and grouping. The media keys control Roon too (MPRIS).
 
 Plugin ID: `io.github.makso-tm.roon`
 
@@ -90,6 +90,15 @@ more load), **Enter** opens the highlighted one, and **Alt+Left**, or
 **Backspace** while a result is highlighted, goes back one level. Typing a
 new query clears the highlight, so Enter searches again.
 
+### Media keys
+
+The bridge publishes an MPRIS player, `org.mpris.MediaPlayer2.roon`, for the
+zone the widget shows. The media keys (play/pause, next, previous), the
+shell's media controls and tools such as `playerctl` drive that zone, with no
+configuration. When another player is playing too, the shell picks one; press
+**Shift + Play** to switch the media keys to the other source. To turn the
+MPRIS player off, set `BRIDGE_MPRIS=0` in `~/.config/roon-bridge/env`.
+
 ### Keyboard shortcuts
 
 The widget answers shell IPC on the target `io.github.makso-tm.roon`:
@@ -131,8 +140,8 @@ Check first that the keys are free (`omarchy menu keybindings --print`).
 `locked = true` keeps playback keys working on the lock screen, and
 `repeating = true` repeats a volume step while the key is held.
 
-The media keys (`XF86AudioPlay` and friends) stay with the shell's MPRIS
-player, which does not see Roon zones on other devices.
+These act on the widget's zone even while another MPRIS player has the media
+keys.
 
 ## Configuration
 
@@ -151,6 +160,7 @@ once. Switching between the two keeps the pairing, so Roon does not ask again.
 - `ROON_HOST`, `ROON_PORT`: a default fixed address, used only while
   `settings.json` does not exist
 - `BRIDGE_PORT`: the bridge's local port, default `47811`
+- `BRIDGE_MPRIS=0`: no MPRIS player, so the media keys leave Roon alone
 
 Widget options in `~/.config/omarchy/shell.json`: `bridge` (a local
 `http://127.0.0.1:<port>` or `http://localhost:<port>` URL only) and
@@ -174,7 +184,11 @@ cache stay in place. Finally, disable or remove “Omarchy” under
   unless a fixed address is set. It connects only to that one Core. Its HTTP API listens on
   `127.0.0.1` only and rejects requests that carry an `Origin` header or a
   foreign `Host`, so web pages cannot drive it.
-- **Background process:** the `roon-bridge` systemd user service (no root, no sudo).
+- **Background process:** the `roon-bridge` systemd user service, running as
+  the user without elevated privileges.
+- **Session bus:** the bridge owns `org.mpris.MediaPlayer2.roon` (or
+  `org.mpris.MediaPlayer2.roon.instance<pid>` if that name is taken), unless
+  `BRIDGE_MPRIS=0`.
 - **Files:** `~/.config/roon-bridge/env`, `~/.config/roon-bridge/settings.json`,
   `~/.config/systemd/user/roon-bridge.service`,
   the pairing token in `~/.local/state/roon-bridge/config.json`, and album art in
@@ -187,7 +201,8 @@ cache stay in place. Finally, disable or remove “Omarchy” under
 - `GET /state`: the current snapshot
 - `GET /image/<key>?s=<32-512>`: album art as JPEG
 - `POST /command` with `{"op": ...}`: `control`, `seek`, `volume`, `mute`,
-  `settings`, `transfer`, `group` or `ungroup`
+  `settings`, `transfer`, `group` or `ungroup`; `follow` (`zone`) sets the zone
+  the MPRIS player follows
 - `POST /config` with `{"host": "", "port": 9330}`: an empty host searches the
   network, otherwise the bridge connects to that address; saved and applied at once
 - `POST /browse` with `{"op": ..., "zone": "<zone id>"}`: `search` (`query`),

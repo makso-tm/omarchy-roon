@@ -101,6 +101,18 @@ BarWidget {
 
   // -------------------------------------------------------------- events --
 
+  // Tells the bridge which zone this widget shows, so its MPRIS player (and
+  // with it the media keys) follows. Sent when the zone changes, and again
+  // after the bridge reconnects.
+  property string followedZoneId: ""
+  onZoneChanged: syncFollow()
+
+  function syncFollow() {
+    if (!bridgeUp || !zone || zone.id === followedZoneId) return
+    followedZoneId = zone.id
+    post("/command", { op: "follow", zone: zone.id })
+  }
+
   function handleLine(line) {
     var msg = Model.parseLine(line)
     if (!msg) return
@@ -115,6 +127,7 @@ BarWidget {
       root.configuredPort = typeof msg.configuredPort === "number" ? msg.configuredPort : 9330
       root.seekByZone = ({})
       root.zones = msg.zones
+      root.syncFollow()
     } else if (msg.type === "seek" && typeof msg.seek === "number") {
       var next = Object.assign({}, root.seekByZone)
       next[msg.zone] = msg.seek
@@ -128,6 +141,7 @@ BarWidget {
     running: true
     stdout: SplitParser { onRead: function(data) { root.handleLine(data) } }
     onExited: function() {
+      root.followedZoneId = ""
       root.bridgeUp = false
       root.connected = false
       root.paired = false
