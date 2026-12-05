@@ -1,7 +1,7 @@
 "use strict";
 
 // roon-bridge: connects to a Roon Core as an extension and exposes a small
-// HTTP API on 127.0.0.1 for the Omarchy shell plugin (makso.roon).
+// HTTP API on 127.0.0.1 for the Omarchy shell plugin (io.github.makso-tm.roon).
 //
 //   GET  /events          newline-delimited JSON: a full "state" message on
 //                         connect and on every change, "seek" ticks between

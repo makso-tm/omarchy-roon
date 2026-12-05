@@ -14,7 +14,8 @@ roon_lib() { # name commit
   mkdir "$1"
   git -C "$1" init -q
   git -C "$1" fetch -q --depth 1 "https://github.com/RoonLabs/$1" "$2"
-  git -C "$1" checkout -q FETCH_HEAD
+  git -C "$1" checkout -q --detach "$2"
+  [ "$(git -C "$1" rev-parse HEAD)" = "$2" ] || { echo "$1: unexpected commit" >&2; exit 1; }
   rm -rf "$1/.git"
 }
 
