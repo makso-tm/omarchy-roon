@@ -4,6 +4,24 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.7.1] - 2026-12-06
+
+### Fixed
+- Transferring playback selects the destination zone only after Roon
+  confirms the transfer; a failed transfer keeps the current zone (#16).
+- The MPRIS player retries when the session bus hangs up during
+  authentication, instead of staying unavailable until a restart (#17).
+- The generated `roon-bridge` unit quotes its paths, so the bridge starts
+  from a directory whose path contains spaces (#18).
+- The volume slider sends fractional steps (such as 0.5 dB) as they are,
+  instead of rounding them to whole numbers (#19).
+- A failed MPRIS name registration closes its D-Bus connection before the
+  retry, so failed attempts no longer leave connections open (#20).
+
+### Upgrade notes
+- Run `bridge/install.sh` after updating, so the unit is rewritten and the
+  bridge restarts with the fixes.
+
 ## [2.7.0] - 2026-12-05
 
 ### Added

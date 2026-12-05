@@ -144,3 +144,17 @@ test("parseAddress and formatAddress round-trip", () => {
     assert.equal(M.formatAddress(a.host, a.port), text)
   }
 })
+
+test("snapVolume keeps fractional steps", () => {
+  const half = { min: -80, max: 0, step: 0.5 }
+  assert.equal(M.snapVolume(-20.5, half), -20.5)
+  assert.equal(M.snapVolume(-20.499999, half), -20.5)
+  assert.equal(M.snapVolume(-20.3, half), -20.5)
+  assert.equal(M.snapVolume(-20.2, half), -20)
+  const whole = { min: 0, max: 100, step: 1 }
+  assert.equal(M.snapVolume(42.4, whole), 42)
+  assert.equal(M.snapVolume(42.6, whole), 43)
+  assert.equal(M.snapVolume(150, whole), 100)
+  assert.equal(M.snapVolume(-3, whole), 0)
+  assert.equal(M.snapVolume(7.4, {}), 7)
+})

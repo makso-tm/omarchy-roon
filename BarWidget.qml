@@ -163,7 +163,8 @@ BarWidget {
     post("/config", { host: host, port: port })
   }
 
-  function command(payload) { post("/command", payload) }
+  // `done(ok)`, if given, runs when the bridge answers.
+  function command(payload, done) { post("/command", payload, done) }
 
   // Library browsing; `done(ok, result)` gets the bridge's parsed reply.
   function browse(payload, done) {
@@ -181,10 +182,11 @@ BarWidget {
     xhr.send(JSON.stringify(payload))
   }
 
-  function post(path, payload) {
+  function post(path, payload, done) {
     var xhr = new XMLHttpRequest()
     xhr.onreadystatechange = function() {
       if (xhr.readyState !== XMLHttpRequest.DONE) return
+      if (done) done(xhr.status === 200)
       if (xhr.status === 200) return
       root.lastError = strings.t("error.command").arg(Model.clampText(String(xhr.responseText || xhr.status || "?").trim(), 120))
       errorTimer.restart()
@@ -731,8 +733,11 @@ BarWidget {
                   bordered: true
                   onClicked: {
                     if (root.drawer === "transfer") {
-                      root.command({ op: "transfer", from: root.zone.id, to: modelData.id })
-                      root.selectZone(modelData)
+                      // Follow the music only once Roon has moved it.
+                      var target = modelData
+                      root.command({ op: "transfer", from: root.zone.id, to: target.id }, function(ok) {
+                        if (ok) root.selectZone(target)
+                      })
                     } else {
                       var ids = root.zone.outputs.map(function(o) { return o.id })
                       ids.push(modelData.id)

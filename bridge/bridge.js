@@ -494,19 +494,23 @@ const mprisActions = {
 
 function startMpris() {
   clearTimeout(mprisRetry);
-  dbus.connect().then(async bus => {
-    const owned = await bus.requestName(MPRIS_NAME)
-      || await bus.requestName(`${MPRIS_NAME}.instance${process.pid}`);
-    if (!owned) throw new Error("could not own an MPRIS name");
-    mpris = new MprisPlayer(bus, mprisActions, key => `http://127.0.0.1:${BRIDGE_PORT}/image/${key}?s=512`);
+  dbus.connectOwning([MPRIS_NAME, `${MPRIS_NAME}.instance${process.pid}`]).then(bus => {
+    try {
+      mpris = new MprisPlayer(bus, mprisActions, key => `http://127.0.0.1:${BRIDGE_PORT}/image/${key}?s=512`);
+      updateMpris();
+    } catch (e) {
+      mpris = null;
+      bus.close();
+      throw e;
+    }
     console.log("MPRIS player on the session bus");
-    updateMpris();
     bus.on("close", () => {
       mpris = null;
       console.log("session bus closed; MPRIS retry in 10 s");
       mprisRetry = setTimeout(startMpris, 10000);
     });
   }).catch(e => {
+    clearTimeout(mprisRetry);
     console.log(`MPRIS unavailable (${e.message}); retry in 30 s`);
     mprisRetry = setTimeout(startMpris, 30000);
   });

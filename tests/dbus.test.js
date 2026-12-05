@@ -110,13 +110,16 @@ function fakeBus(onMessage) {
         const msg = dbus.decodeMessage(buf.subarray(0, n))
         buf = buf.subarray(n)
         if (msg.member === "Hello") reply(msg, "s", [":1.42"])
+        else if (msg.member === "RequestName" && msg.body[0].endsWith(".broken")) c.write(dbus.encodeMessage({
+          type: "error", serial: ++serial, replySerial: msg.serial, errorName: "org.freedesktop.DBus.Error.AccessDenied",
+          signature: "s", body: ["denied"] }))
         else if (msg.member === "RequestName") reply(msg, "u", [msg.body[0].endsWith(".taken") ? 3 : 1])
         else onMessage(msg, c, reply)
       }
     })
   })
   return new Promise(resolve => server.listen(sock, () => resolve({
-    sock, close: () => { for (const c of conns) c.destroy(); server.close(); fs.rmSync(dir, { recursive: true, force: true }) } })))
+    sock, conns, close: () => { for (const c of conns) c.destroy(); server.close(); fs.rmSync(dir, { recursive: true, force: true }) } })))
 }
 
 test("connect, own a name, answer a call, emit a signal", async () => {
@@ -149,4 +152,46 @@ test("connect, own a name, answer a call, emit a signal", async () => {
 
 test("connect fails cleanly without a bus", async () => {
   await assert.rejects(dbus.connect(path.join(os.tmpdir(), "no-such-bus-" + process.pid)))
+})
+
+// Waits until the fake bus has no open connections (or fails after 2 s).
+async function drained(fake) {
+  for (let i = 0; i < 40 && fake.conns.size; i++) await new Promise(r => setTimeout(r, 50))
+  assert.equal(fake.conns.size, 0, "connection left open")
+}
+
+test("connect rejects when the bus hangs up during authentication", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dbus-test-"))
+  const sock = path.join(dir, "bus")
+  const server = net.createServer(c => c.once("data", () => c.destroy()))
+  await new Promise(r => server.listen(sock, r))
+  try {
+    await assert.rejects(dbus.connect(sock), /during authentication/)
+  } finally {
+    server.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("connectOwning falls back to the next name", async () => {
+  const fake = await fakeBus(() => {})
+  const bus = await dbus.connectOwning(["org.mpris.MediaPlayer2.taken", "org.mpris.MediaPlayer2.roon"], fake.sock)
+  assert.equal(bus.name, ":1.42")
+  bus.close()
+  await drained(fake)
+  fake.close()
+})
+
+test("connectOwning closes the connection when no name is free", async () => {
+  const fake = await fakeBus(() => {})
+  await assert.rejects(dbus.connectOwning(["a.taken", "b.taken"], fake.sock), /could not own/)
+  await drained(fake)
+  fake.close()
+})
+
+test("connectOwning closes the connection when RequestName fails", async () => {
+  const fake = await fakeBus(() => {})
+  await assert.rejects(dbus.connectOwning(["a.broken", "b.roon"], fake.sock), /denied/)
+  await drained(fake)
+  fake.close()
 })

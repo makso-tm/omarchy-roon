@@ -31,6 +31,17 @@ if [[ ! -f $CONFIG_DIR/env ]]; then
   echo "created $CONFIG_DIR/env"
 fi
 
+# Quotes one argument for a systemd unit line: backslashes and quotes are
+# escaped, and % and $ doubled so systemd takes them literally.
+unit_quote() {
+  local s=$1
+  s=${s//\\/\\\\}
+  s=${s//\"/\\\"}
+  s=${s//%/%%}
+  s=${s//\$/\$\$}
+  printf '"%s"' "$s"
+}
+
 mkdir -p "$(dirname "$UNIT")"
 rm -f "$UNIT"
 cat > "$UNIT" <<UNIT
@@ -40,8 +51,8 @@ After=network-online.target
 
 [Service]
 Type=simple
-EnvironmentFile=$CONFIG_DIR/env
-ExecStart=$(command -v node) $BRIDGE_DIR/bridge.js
+EnvironmentFile=${CONFIG_DIR//%/%%}/env
+ExecStart=$(unit_quote "$(command -v node)") $(unit_quote "$BRIDGE_DIR/bridge.js")
 Restart=on-failure
 RestartSec=5
 

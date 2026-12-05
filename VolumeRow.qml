@@ -26,7 +26,7 @@ Item {
     onTriggered: row.send(row.pending)
   }
   function send(value) {
-    if (owner && output) owner.command({ op: "volume", output: output.id, how: "absolute", value: Math.round(value) })
+    if (owner && output) owner.command({ op: "volume", output: output.id, how: "absolute", value: Model.snapVolume(value, volume) })
   }
 
   Row {

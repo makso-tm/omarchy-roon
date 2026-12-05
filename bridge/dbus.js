@@ -365,7 +365,8 @@ class Bus extends EventEmitter {
     return result === 1 || result === 4;  // primary owner, or already owner
   }
 
-  close() { this.socket.end(); }
+  // Closes the connection right away; emits "close".
+  close() { this.socket.destroy(); }
 }
 
 // Connects to the bus at `path` (default: the session bus), authenticates and
@@ -377,7 +378,9 @@ function connect(path = sessionBusPath()) {
     let auth = "";
     let done = false;
     const fail = err => { if (!done) { done = true; socket.destroy(); reject(err); } };
+    const closed = () => fail(new Error("bus closed the connection during authentication"));
     socket.once("error", fail);
+    socket.once("close", closed);
     socket.setTimeout(5000, () => fail(new Error("bus connection timed out")));
     socket.on("connect", () => {
       const uid = String(process.getuid ? process.getuid() : 0);
@@ -394,15 +397,29 @@ function connect(path = sessionBusPath()) {
       const bus = new Bus(socket);
       bus.call({ destination: "org.freedesktop.DBus", path: "/org/freedesktop/DBus",
                  interface: "org.freedesktop.DBus", member: "Hello" })
-        .then(([name]) => { bus.name = name; done = true; socket.removeListener("error", fail); resolve(bus); })
+        .then(([name]) => { bus.name = name; done = true; socket.removeListener("error", fail); socket.removeListener("close", closed); resolve(bus); })
         .catch(fail);
     };
     socket.on("data", onAuth);
   });
 }
 
+// Connects and owns the first name in `names` it can get. Resolves to the
+// Bus; if no name is free, or the bus answers with an error, the connection
+// is closed and the promise rejects.
+async function connectOwning(names, path) {
+  const bus = await connect(path);
+  try {
+    for (const name of names) if (await bus.requestName(name)) return bus;
+    throw new Error("could not own any of " + names.join(", "));
+  } catch (e) {
+    bus.close();
+    throw e;
+  }
+}
+
 module.exports = {
-  connect, sessionBusPath, socketPath, Bus,
+  connect, connectOwning, sessionBusPath, socketPath, Bus,
   splitSignature, marshalBody, encodeMessage, decodeMessage, messageLength,
   NO_REPLY_EXPECTED,
 };
