@@ -1,0 +1,8 @@
+# fetched by bridge/fetch-deps.sh
+node_modules/
+node_modules.new/
+# runtime state and secrets never belong here
+config.json
+*.env
+.env
+*.bak.*

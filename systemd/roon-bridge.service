@@ -1,0 +1,13 @@
+[Unit]
+Description=Roon bridge for the Omarchy shell
+After=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/roon-bridge/env
+ExecStart=/usr/bin/node %h/.local/share/roon-bridge/bridge.js
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

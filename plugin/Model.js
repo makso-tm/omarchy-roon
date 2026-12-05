@@ -1,0 +1,79 @@
+.pragma library
+
+// Pure helpers for the Roon widget, kept apart so they can be tested.
+
+function clampText(v, max) {
+  return typeof v === "string" ? v.slice(0, max || 300) : ""
+}
+
+// Parses one line of the bridge's event stream. Returns null for anything
+// that is not a well-formed message.
+function parseLine(line) {
+  if (typeof line !== "string" || line.length === 0 || line.length > 512 * 1024) return null
+  var msg
+  try { msg = JSON.parse(line) } catch (e) { return null }
+  if (!msg || typeof msg !== "object") return null
+  if (msg.type === "state") {
+    if (!Array.isArray(msg.zones)) msg.zones = []
+    msg.zones = msg.zones.slice(0, 64).filter(function(z) { return z && typeof z.id === "string" })
+    return msg
+  }
+  if (msg.type === "seek" && typeof msg.zone === "string") return msg
+  return null
+}
+
+// The zone to show: the one picked before (by id, then by name, since Roon
+// gives a zone a new id when it is grouped), else one that is playing, else
+// the first.
+function pickZone(zones, wantedId, wantedName) {
+  if (!zones || zones.length === 0) return null
+  var i
+  for (i = 0; i < zones.length; i++) if (wantedId && zones[i].id === wantedId) return zones[i]
+  for (i = 0; i < zones.length; i++) if (wantedName && zones[i].name === wantedName) return zones[i]
+  for (i = 0; i < zones.length; i++) if (zones[i].state === "playing") return zones[i]
+  return zones[0]
+}
+
+function nextZone(zones, current) {
+  if (!zones || zones.length === 0) return null
+  if (!current) return zones[0]
+  for (var i = 0; i < zones.length; i++)
+    if (zones[i].id === current.id) return zones[(i + 1) % zones.length]
+  return zones[0]
+}
+
+function formatTime(seconds) {
+  if (typeof seconds !== "number" || !isFinite(seconds) || seconds < 0) return "–:––"
+  var s = Math.floor(seconds)
+  var h = Math.floor(s / 3600)
+  var m = Math.floor((s % 3600) / 60)
+  var r = s % 60
+  var mm = h > 0 && m < 10 ? "0" + m : String(m)
+  return (h > 0 ? h + ":" : "") + mm + ":" + (r < 10 ? "0" : "") + r
+}
+
+function formatVolume(volume) {
+  if (!volume || typeof volume.value !== "number") return ""
+  var v = Math.round(volume.value * 10) / 10
+  return volume.type === "db" ? v + " dB" : String(v)
+}
+
+// Outputs that can join `zone`: those its first output may group with that
+// are not already in it, resolved to names from every zone.
+function groupCandidates(zones, zone) {
+  if (!zone || !zone.outputs || zone.outputs.length === 0) return []
+  var inZone = {}
+  zone.outputs.forEach(function(o) { inZone[o.id] = true })
+  var byId = {}
+  zones.forEach(function(z) { (z.outputs || []).forEach(function(o) { byId[o.id] = o }) })
+  var allowed = zone.outputs[0].canGroupWith || []
+  var out = []
+  allowed.forEach(function(id) {
+    if (!inZone[id] && byId[id]) out.push(byId[id])
+  })
+  return out
+}
+
+function nextLoop(loop) {
+  return loop === "disabled" ? "loop" : loop === "loop" ? "loop_one" : "disabled"
+}
