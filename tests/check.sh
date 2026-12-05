@@ -10,10 +10,10 @@ step() { printf '\n== %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1" >&2; failed=1; }
 
 step "unit tests"
-node --test tests/*.test.js || fail "unit tests"
+node --test --test-timeout=10000 tests/*.test.js || fail "unit tests"
 
 step "bridge syntax"
-node --check bridge/bridge.js || fail "node --check bridge/bridge.js"
+for f in bridge/*.js; do node --check "$f" || fail "node --check $f"; done
 
 scripts=(bridge/*.sh tests/*.sh)
 

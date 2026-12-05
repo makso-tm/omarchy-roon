@@ -4,6 +4,23 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.7.0] - 2026-12-05
+
+### Added
+- The bridge publishes an MPRIS player (`org.mpris.MediaPlayer2.roon`) for
+  the zone the widget shows, so the media keys, the shell's media controls
+  and `playerctl` control Roon. `BRIDGE_MPRIS=0` turns it off.
+- `bridge/dbus.js`, a small D-Bus client with no dependencies, and unit
+  tests for it and for the MPRIS mapping.
+- Bridge command `follow`, which the widget sends when its zone changes.
+
+### Changed
+- `tests/check.sh` checks every bridge file and limits each test to 10 s.
+
+### Upgrade notes
+- Run `bridge/install.sh` (or `systemctl --user restart roon-bridge`) after
+  updating, so the running bridge picks up the MPRIS player.
+
 ## [2.6.0] - 2026-12-05
 
 ### Added

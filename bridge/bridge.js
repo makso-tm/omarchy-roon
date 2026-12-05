@@ -28,6 +28,8 @@ const RoonApiStatus = require("node-roon-api-status");
 const RoonApiTransport = require("node-roon-api-transport");
 const RoonApiImage = require("node-roon-api-image");
 const RoonApiBrowse = require("node-roon-api-browse");
+const dbus = require("./dbus");
+const { MprisPlayer } = require("./mpris");
 
 const DEFAULT_ROON_PORT = 9330;
 const BRIDGE_PORT = parseInt(process.env.BRIDGE_PORT || "47811", 10);
@@ -40,6 +42,8 @@ const CACHE_MAX_FILES = 400;
 const STATE_DIR = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "roon-bridge");
 const CONFIG_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "roon-bridge");
 const SETTINGS_FILE = path.join(CONFIG_DIR, "settings.json");
+const MPRIS_ENABLED = process.env.BRIDGE_MPRIS !== "0";
+const MPRIS_NAME = "org.mpris.MediaPlayer2.roon";
 
 // ------------------------------------------------------------ settings ---
 
@@ -234,10 +238,12 @@ function onZones(response, msg) {
     if (msg.zones_added) msg.zones_added.forEach(z => { zones[z.zone_id] = z; });
     if (msg.zones_changed) msg.zones_changed.forEach(z => { zones[z.zone_id] = z; });
     if (msg.zones_seek_changed && !msg.zones_added && !msg.zones_changed && !msg.zones_removed) {
+      const followed = followedZone();
       msg.zones_seek_changed.forEach(s => {
         const z = zones[s.zone_id];
         if (z && z.now_playing) z.now_playing.seek_position = s.seek_position;
         broadcast({ type: "seek", zone: s.zone_id, seek: num(s.seek_position) });
+        if (mpris && followed === z && num(s.seek_position) !== null) mpris.updateSeek(s.seek_position);
       });
       return;
     }
@@ -363,6 +369,7 @@ function scheduleState() {
   stateTimer = setTimeout(() => {
     stateTimer = null;
     broadcast(snapshot());
+    updateMpris();
   }, 60);
 }
 
@@ -385,6 +392,13 @@ function outputById(id) {
 }
 
 function handleCommand(cmd, done) {
+  if (cmd.op === "follow") {
+    // The widget says which zone it shows; the MPRIS player follows it.
+    if (typeof cmd.zone !== "string" || cmd.zone.length > 128) return done(400, "bad zone");
+    followZoneId = cmd.zone;
+    updateMpris();
+    return done(200, "ok");
+  }
   if (!transport) return done(503, "not connected to Roon");
   const finish = err => done(err ? 502 : 200, err || "ok");
 
@@ -438,6 +452,64 @@ function handleCommand(cmd, done) {
     default:
       return done(400, "unknown op");
   }
+}
+
+// ---------------------------------------------------------------- mpris ---
+
+// An MPRIS player on the session bus, so media keys control the zone the
+// widget shows (BRIDGE_MPRIS=0 turns it off).
+let mpris = null;
+let followZoneId = "";      // set by the widget through {"op": "follow"}
+let mprisRetry = null;
+
+// The widget's zone, else a playing one, else the first (by name).
+function followedZone() {
+  if (zones[followZoneId]) return zones[followZoneId];
+  const all = Object.values(zones).sort((a, b) => text(a.display_name).localeCompare(text(b.display_name)));
+  return all.find(z => z.state === "playing") || all[0] || null;
+}
+
+function updateMpris() {
+  if (!mpris) return;
+  const z = followedZone();
+  mpris.update(z ? zoneState(z) : null);
+}
+
+const mprisActions = {
+  control(id, what) { const z = zoneById(id); if (transport && z) transport.control(z, what, () => {}); },
+  seek(id, seconds) { const z = zoneById(id); if (transport && z) transport.seek(z, "absolute", Math.round(seconds), () => {}); },
+  settings(id, s) { const z = zoneById(id); if (transport && z) transport.change_settings(z, s, () => {}); },
+  volume(id, level) {
+    const z = zoneById(id);
+    if (!transport || !z) return;
+    for (const o of z.outputs || []) {
+      const v = o.volume;
+      if (!v || typeof v.min !== "number" || typeof v.max !== "number" || v.max <= v.min) continue;
+      const step = v.step || 1;
+      const value = Math.max(v.min, Math.min(v.max, v.min + Math.round(level * (v.max - v.min) / step) * step));
+      transport.change_volume(o, "absolute", value, () => {});
+    }
+  },
+};
+
+function startMpris() {
+  clearTimeout(mprisRetry);
+  dbus.connect().then(async bus => {
+    const owned = await bus.requestName(MPRIS_NAME)
+      || await bus.requestName(`${MPRIS_NAME}.instance${process.pid}`);
+    if (!owned) throw new Error("could not own an MPRIS name");
+    mpris = new MprisPlayer(bus, mprisActions, key => `http://127.0.0.1:${BRIDGE_PORT}/image/${key}?s=512`);
+    console.log("MPRIS player on the session bus");
+    updateMpris();
+    bus.on("close", () => {
+      mpris = null;
+      console.log("session bus closed; MPRIS retry in 10 s");
+      mprisRetry = setTimeout(startMpris, 10000);
+    });
+  }).catch(e => {
+    console.log(`MPRIS unavailable (${e.message}); retry in 30 s`);
+    mprisRetry = setTimeout(startMpris, 30000);
+  });
 }
 
 // --------------------------------------------------------------- browse ---
@@ -654,6 +726,7 @@ const server = http.createServer((req, res) => {
 server.listen(BRIDGE_PORT, "127.0.0.1", () => {
   console.log(`listening on 127.0.0.1:${BRIDGE_PORT}`);
   startConnections();
+  if (MPRIS_ENABLED) startMpris();
 });
 
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(0));
