@@ -1,0 +1,128 @@
+// Unit tests for Model.js, run with `node --test tests/*.test.js`
+// Model.js is a QML JavaScript library; its first line (".pragma library") is
+// QML-only, so it is dropped and the rest runs as plain JavaScript.
+"use strict"
+const test = require("node:test")
+const assert = require("node:assert/strict")
+const fs = require("node:fs")
+const path = require("node:path")
+const vm = require("node:vm")
+
+const source = fs.readFileSync(path.join(__dirname, "..", "Model.js"), "utf8")
+assert.match(source, /^\.pragma library\n/)
+const M = {}
+vm.runInNewContext(source.replace(/^\.pragma library\n/, ""), M)
+
+// Values made inside the vm context have its own Array prototype; copy them
+// into this realm before comparing.
+const ids = list => Array.from(list, o => o.id)
+const zone = (id, name, state, outputs) => ({ id, name, state: state || "stopped", outputs: outputs || [] })
+
+test("clampText", () => {
+  assert.equal(M.clampText("abc", 2), "ab")
+  assert.equal(M.clampText("x".repeat(400)).length, 300)
+  assert.equal(M.clampText(42), "")
+  assert.equal(M.clampText(null), "")
+})
+
+test("parseLine: state messages", () => {
+  const msg = M.parseLine(JSON.stringify({ type: "state", zones: [{ id: "a" }, { name: "no id" }, null, { id: 5 }] }))
+  assert.equal(msg.type, "state")
+  assert.deepEqual(ids(msg.zones), ["a"])
+  assert.equal(M.parseLine('{"type":"state"}').zones.length, 0)
+  const many = Array.from({ length: 100 }, (_, i) => ({ id: "z" + i }))
+  assert.equal(M.parseLine(JSON.stringify({ type: "state", zones: many })).zones.length, 64)
+})
+
+test("parseLine: seek messages", () => {
+  assert.equal(M.parseLine('{"type":"seek","zone":"a","seek":3}').seek, 3)
+  assert.equal(M.parseLine('{"type":"seek","zone":1}'), null)
+})
+
+test("parseLine: rejects anything else", () => {
+  for (const line of ["", "not json", "null", "42", '"text"', '{"type":"other"}', undefined, 7])
+    assert.equal(M.parseLine(line), null, String(line))
+  assert.equal(M.parseLine("x".repeat(512 * 1024 + 1)), null)
+})
+
+test("pickZone: id, then name, then playing, then first", () => {
+  const zones = [zone("1", "Kitchen"), zone("2", "Office", "playing"), zone("3", "Den")]
+  assert.equal(M.pickZone(zones, "3", "Kitchen").id, "3")
+  assert.equal(M.pickZone(zones, "gone", "Kitchen").id, "1")
+  assert.equal(M.pickZone(zones, "", "").id, "2")
+  assert.equal(M.pickZone([zone("1", "A"), zone("2", "B")], "", "").id, "1")
+  assert.equal(M.pickZone([], "1", "A"), null)
+  assert.equal(M.pickZone(null), null)
+})
+
+test("nextZone wraps around", () => {
+  const zones = [zone("1"), zone("2"), zone("3")]
+  assert.equal(M.nextZone(zones, zones[0]).id, "2")
+  assert.equal(M.nextZone(zones, zones[2]).id, "1")
+  assert.equal(M.nextZone(zones, null).id, "1")
+  assert.equal(M.nextZone(zones, zone("gone")).id, "1")
+  assert.equal(M.nextZone([], zones[0]), null)
+})
+
+test("formatTime", () => {
+  assert.equal(M.formatTime(0), "0:00")
+  assert.equal(M.formatTime(65.9), "1:05")
+  assert.equal(M.formatTime(3599), "59:59")
+  assert.equal(M.formatTime(3600), "1:00:00")
+  assert.equal(M.formatTime(3725), "1:02:05")
+  for (const bad of [-1, NaN, Infinity, "12", null, undefined])
+    assert.equal(M.formatTime(bad), "–:––", String(bad))
+})
+
+test("formatVolume", () => {
+  assert.equal(M.formatVolume({ type: "number", value: 42 }), "42")
+  assert.equal(M.formatVolume({ type: "db", value: -20.25 }), "-20.2 dB")
+  assert.equal(M.formatVolume({ type: "db", value: -3 }), "-3 dB")
+  assert.equal(M.formatVolume({ type: "number" }), "")
+  assert.equal(M.formatVolume(null), "")
+})
+
+test("groupCandidates", () => {
+  const a = { id: "oa", name: "A", canGroupWith: ["oa", "ob", "oc", "gone"] }
+  const b = { id: "ob", name: "B" }
+  const c = { id: "oc", name: "C" }
+  const zones = [zone("za", "A", "playing", [a]), zone("zb", "B", "stopped", [b]), zone("zc", "C", "stopped", [c])]
+  assert.deepEqual(ids(M.groupCandidates(zones, zones[0])), ["ob", "oc"])
+  const grouped = zone("zab", "A + B", "playing", [a, b])
+  assert.deepEqual(ids(M.groupCandidates([grouped, zones[2]], grouped)), ["oc"])
+  assert.equal(M.groupCandidates(zones, zone("zx", "X")).length, 0)
+  assert.equal(M.groupCandidates(zones, null).length, 0)
+})
+
+test("nextLoop cycles disabled → loop → loop_one → disabled", () => {
+  assert.equal(M.nextLoop("disabled"), "loop")
+  assert.equal(M.nextLoop("loop"), "loop_one")
+  assert.equal(M.nextLoop("loop_one"), "disabled")
+  assert.equal(M.nextLoop(undefined), "disabled")
+})
+
+test("parseAddress accepts host names and IPv4 addresses", () => {
+  assert.deepEqual({ ...M.parseAddress("192.168.1.20") }, { host: "192.168.1.20", port: 9330 })
+  assert.deepEqual({ ...M.parseAddress("  roon-core.local:9100 ") }, { host: "roon-core.local", port: 9100 })
+  assert.deepEqual({ ...M.parseAddress("core", 1234) }, { host: "core", port: 1234 })
+})
+
+test("parseAddress rejects bad input", () => {
+  for (const bad of ["", "   ", null, "host:0", "host:65536", "-bad.local", "bad-.local", "a b", "http://core",
+                     "core:port", "[::1]:9330", "a".repeat(64), "x.".repeat(127) + "xy"])
+    assert.equal(M.parseAddress(bad), null, String(bad))
+})
+
+test("formatAddress hides the default port", () => {
+  assert.equal(M.formatAddress("core", 9330), "core")
+  assert.equal(M.formatAddress("core", 9100), "core:9100")
+  assert.equal(M.formatAddress("core"), "core")
+  assert.equal(M.formatAddress("", 9100), "")
+})
+
+test("parseAddress and formatAddress round-trip", () => {
+  for (const text of ["core", "core:9100", "10.0.0.5", "10.0.0.5:1"]) {
+    const a = M.parseAddress(text)
+    assert.equal(M.formatAddress(a.host, a.port), text)
+  }
+})
