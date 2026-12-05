@@ -64,6 +64,24 @@ test("nextZone wraps around", () => {
   assert.equal(M.nextZone([], zones[0]), null)
 })
 
+test("previousZone wraps around", () => {
+  const zones = [zone("1"), zone("2"), zone("3")]
+  assert.equal(M.previousZone(zones, zones[1]).id, "1")
+  assert.equal(M.previousZone(zones, zones[0]).id, "3")
+  assert.equal(M.previousZone(zones, null).id, "3")
+  assert.equal(M.previousZone(zones, zone("gone")).id, "3")
+  assert.equal(M.previousZone([zone("1")], zone("1")).id, "1")
+  assert.equal(M.previousZone([], zones[0]), null)
+})
+
+test("nextZone and previousZone undo each other", () => {
+  const zones = [zone("1"), zone("2"), zone("3")]
+  for (const z of zones) {
+    assert.equal(M.previousZone(zones, M.nextZone(zones, z)).id, z.id)
+    assert.equal(M.nextZone(zones, M.previousZone(zones, z)).id, z.id)
+  }
+})
+
 test("formatTime", () => {
   assert.equal(M.formatTime(0), "0:00")
   assert.equal(M.formatTime(65.9), "1:05")

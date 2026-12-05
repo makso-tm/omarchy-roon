@@ -75,7 +75,8 @@ Roon asks to enable the extension again under **Settings → Extensions**.
 ## Usage
 
 In the bar: **left click** opens the card, **middle click** plays/pauses,
-the **wheel** changes the volume, **right click** switches to the next zone.
+the **wheel** changes the volume, **right click** switches to the next zone
+(the bar shows its name for a moment).
 
 In the card, the **search** button searches your Roon library (local files and
 streaming services you added to Roon). Results drill down the way they do in
@@ -100,6 +101,9 @@ The widget answers shell IPC on the target `io.github.makso-tm.roon`:
   volume step, like the mouse wheel. `toggleMute` mutes them all, or unmutes
   them when all are muted. They return `ok` once sent, or `unhandled` while no
   zone is connected or its outputs have fixed volume.
+- `nextZone` and `previousZone` switch the zone the widget controls, in the
+  same order as right click; the bar shows the new zone's name for a moment.
+  They return `unhandled` when there is no zone.
 - `toggle` opens or closes the card and always returns `ok`.
 - `search` opens the card in the search view, ready to type, or returns
   `unhandled` until the bridge is paired with a Core.
@@ -116,6 +120,8 @@ o.bind("SUPER + ALT + P", "Roon play/pause", { ipc = "io.github.makso-tm.roon.pl
 o.bind("SUPER + ALT + N", "Roon next track", { ipc = "io.github.makso-tm.roon.next" }, { locked = true })
 o.bind("SUPER + ALT + B", "Roon previous track", { ipc = "io.github.makso-tm.roon.previous" }, { locked = true })
 o.bind("SUPER + ALT + R", "Roon card", { ipc = "io.github.makso-tm.roon.toggle" })
+o.bind("SUPER + ALT + Z", "Roon next zone", { ipc = "io.github.makso-tm.roon.nextZone" })
+o.bind("SUPER + SHIFT + ALT + Z", "Roon previous zone", { ipc = "io.github.makso-tm.roon.previousZone" })
 o.bind("CTRL + XF86AudioRaiseVolume", "Roon volume up", { ipc = "io.github.makso-tm.roon.volumeUp" }, { locked = true, repeating = true })
 o.bind("CTRL + XF86AudioLowerVolume", "Roon volume down", { ipc = "io.github.makso-tm.roon.volumeDown" }, { locked = true, repeating = true })
 o.bind("CTRL + XF86AudioMute", "Roon mute", { ipc = "io.github.makso-tm.roon.toggleMute" }, { locked = true })
