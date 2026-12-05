@@ -20,6 +20,12 @@ Column {
   property string message: ""
   property bool messageIsError: false
 
+  // Keyboard highlight: an index into items, or -1. trail[level] is the
+  // index opened at that level, so going back highlights it again.
+  property int current: -1
+  property var trail: []
+  property bool moveAfterMore: false
+
   readonly property color fg: owner ? owner.fg : Commons.Color.foreground
   readonly property color fgDim: owner ? owner.fgDim : Commons.Color.foreground
   readonly property string fontFamily: owner ? owner.fontFamily : Style.font.family
@@ -30,6 +36,40 @@ Column {
 
   function focusField() { field.forceActiveFocus(); field.selectAll() }
 
+  function clickable(item) { return !!item && !!item.itemKey && item.hint !== "header" }
+
+  // The next clickable index from `from` in direction `dir`, or -1.
+  function findClickable(from, dir) {
+    for (var i = from; i >= 0 && i < items.length; i += dir)
+      if (clickable(items[i])) return i
+    return -1
+  }
+
+  function highlight(i) {
+    current = i
+    if (i >= 0) results.positionViewAtIndex(i, ListView.Contain)
+  }
+
+  function move(dir) {
+    if (busy || items.length === 0) return
+    var next = findClickable(current < 0 ? (dir > 0 ? 0 : items.length - 1) : current + dir, dir)
+    if (next >= 0) { highlight(next); return }
+    if (dir > 0 && list && items.length < list.count) {
+      moveAfterMore = true
+      request({ op: "more", offset: items.length })
+    }
+  }
+
+  function back() {
+    if (busy || !list || list.level <= 0) return
+    request({ op: "back" })
+  }
+
+  function activate() {
+    if (current >= 0 && current < items.length) open(items[current], current)
+    else search()
+  }
+
   function request(payload, keepMessage) {
     if (!owner || busy) return
     busy = true
@@ -38,16 +78,26 @@ Column {
     owner.browse(payload, function(ok, result) {
       busy = false
       if (!ok) { showMessage(t("search.failed"), true); return }
-      view.apply(result, payload.op === "more")
+      view.apply(result, payload.op)
     })
   }
 
-  function apply(result, append) {
+  function apply(result, op) {
     if (!result) return
     if (result.type === "list") {
+      var append = op === "more"
+      var before = items.length
       list = result.list
       items = append ? items.concat(result.items) : result.items
-      if (!append) results.positionViewAtBeginning()
+      if (append) {
+        if (moveAfterMore) highlight(findClickable(before, 1))
+      } else {
+        results.positionViewAtBeginning()
+        var restore = op === "back" ? trail[list.level] : undefined
+        trail = trail.slice(0, list.level)
+        highlight(restore !== undefined && clickable(items[restore]) ? restore : findClickable(0, 1))
+      }
+      moveAfterMore = false
     } else if (result.type === "message") {
       showMessage(result.message, result.isError)
     } else if (result.type === "none" && list && list.hint === "action_list") {
@@ -65,11 +115,16 @@ Column {
   function search() {
     var q = field.text.trim()
     if (q === "") return
+    trail = []
     request({ op: "search", query: q })
   }
 
-  function open(item) {
-    if (!item || !item.itemKey || item.hint === "header") return
+  function open(item, index) {
+    if (busy || !clickable(item)) return
+    current = index
+    var t = trail.slice()
+    t[list ? list.level : 0] = index
+    trail = t
     request({ op: "open", itemKey: item.itemKey })
   }
 
@@ -95,7 +150,7 @@ Column {
       tooltipText: view.t("search.back")
       foreground: view.fg
       enabled: !view.busy
-      onClicked: view.request({ op: "back" })
+      onClicked: view.back()
     }
     TextField {
       id: field
@@ -104,7 +159,17 @@ Column {
       font.pixelSize: Style.font.bodySmall
       placeholderText: view.t("search.placeholder")
       maximumLength: 200
-      onAccepted: view.search()
+      onAccepted: view.activate()
+      // Typing starts a new query: Enter searches instead of opening.
+      onTextEdited: view.current = -1
+      Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_Down) { view.move(1); event.accepted = true }
+        else if (event.key === Qt.Key_Up) { view.move(-1); event.accepted = true }
+        else if (event.key === Qt.Key_Left && (event.modifiers & Qt.AltModifier)) { view.back(); event.accepted = true }
+        else if (event.key === Qt.Key_Backspace && view.current >= 0 && !!view.list && view.list.level > 0) {
+          view.back(); event.accepted = true
+        }
+      }
     }
     Button {
       id: goButton
@@ -180,16 +245,18 @@ Column {
     delegate: BorderSurface {
       id: row
       required property var modelData
+      required property int index
       readonly property bool header: modelData.hint === "header"
-      readonly property bool clickable: !header && modelData.itemKey !== ""
+      readonly property bool clickable: view.clickable(modelData)
+      readonly property bool highlighted: clickable && (hover.hovered || index === view.current)
       width: results.width
       height: rowContent.implicitHeight + Style.space(header ? 4 : 8)
       radius: Style.spacing.labelGap
-      color: hover.hovered && clickable ? Style.selectedFillFor(view.fg, Commons.Color.accent) : "transparent"
+      color: highlighted ? Style.selectedFillFor(view.fg, Commons.Color.accent) : "transparent"
       borderSpec: Border.none()
 
       HoverHandler { id: hover; cursorShape: row.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-      TapHandler { enabled: row.clickable && !view.busy; onTapped: view.open(row.modelData) }
+      TapHandler { enabled: row.clickable && !view.busy; onTapped: view.open(row.modelData, row.index) }
 
       Row {
         id: rowContent

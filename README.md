@@ -83,6 +83,12 @@ Roon: artist → albums → tracks. Albums and tracks offer Roon's own actions:
 **Play Now**, **Add Next**, **Queue**, **Start Radio**. They act on the zone
 shown in the card. **Escape** closes the card.
 
+Search from the keyboard: **Ctrl+F** opens the search view. Type and press
+**Enter**. **Down** and **Up** move through the results (past the last one,
+more load), **Enter** opens the highlighted one, and **Alt+Left**, or
+**Backspace** while a result is highlighted, goes back one level. Typing a
+new query clears the highlight, so Enter searches again.
+
 ### Keyboard shortcuts
 
 The widget answers shell IPC on the target `io.github.makso-tm.roon`:
@@ -95,6 +101,8 @@ The widget answers shell IPC on the target `io.github.makso-tm.roon`:
   them when all are muted. They return `ok` once sent, or `unhandled` while no
   zone is connected or its outputs have fixed volume.
 - `toggle` opens or closes the card and always returns `ok`.
+- `search` opens the card in the search view, ready to type, or returns
+  `unhandled` until the bridge is paired with a Core.
 
 ```bash
 omarchy-shell io.github.makso-tm.roon playPause

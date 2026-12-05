@@ -4,9 +4,13 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [2.5.0] - 2026-12-05
 
 ### Added
+- Keyboard navigation in library search: Down/Up move through the results,
+  Enter opens one, Alt+Left or Backspace goes back and highlights the result
+  opened before. Ctrl+F in the card opens the search view.
+- Shell IPC function `search`, which opens the card in the search view.
 - Unit tests for `Model.js` and `tests/check.sh`, which GitHub Actions runs
   on every pull request.
 
