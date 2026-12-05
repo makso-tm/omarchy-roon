@@ -77,3 +77,23 @@ function groupCandidates(zones, zone) {
 function nextLoop(loop) {
   return loop === "disabled" ? "loop" : loop === "loop" ? "loop_one" : "disabled"
 }
+
+// Host names and IPv4 addresses, as the bridge accepts them.
+var HOST_RE = /^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/
+
+// "host" or "host:port" typed by the user -> { host, port }, or null.
+function parseAddress(text, defaultPort) {
+  var t = String(text || "").trim()
+  if (t === "") return null
+  var host = t
+  var port = defaultPort || 9330
+  var m = /^(.*):([0-9]{1,5})$/.exec(t)
+  if (m) { host = m[1]; port = parseInt(m[2], 10) }
+  if (!HOST_RE.test(host) || port < 1 || port > 65535) return null
+  return { host: host, port: port }
+}
+
+function formatAddress(host, port) {
+  if (!host) return ""
+  return port && port !== 9330 ? host + ":" + port : host
+}

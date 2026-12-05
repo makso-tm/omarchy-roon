@@ -42,6 +42,11 @@ BarWidget {
   property bool connected: false
   property bool paired: false
   property string coreHost: ""
+  property string coreName: ""
+  property string mode: "auto"          // "auto" (search the network) or "manual"
+  property string configuredHost: ""
+  property int configuredPort: 9330
+  property bool settingsOpen: false
   property var zones: []
   property var seekByZone: ({})
   property string lastError: ""
@@ -63,7 +68,7 @@ BarWidget {
 
   property bool popupOpen: false
   property string drawer: ""   // "", "transfer" or "group"
-  function close() { popupOpen = false; drawer = "" }
+  function close() { popupOpen = false; drawer = ""; settingsOpen = false }
 
   function selectZone(z) {
     if (!z) return
@@ -79,7 +84,11 @@ BarWidget {
       root.bridgeUp = true
       root.connected = !!msg.connected
       root.paired = !!msg.paired
-      root.coreHost = Model.clampText(msg.host, 64)
+      root.coreHost = Model.clampText(msg.host, 253)
+      root.coreName = Model.clampText(msg.core, 120)
+      root.mode = msg.mode === "manual" ? "manual" : "auto"
+      root.configuredHost = Model.clampText(msg.configuredHost, 253)
+      root.configuredPort = typeof msg.configuredPort === "number" ? msg.configuredPort : 9330
       root.seekByZone = ({})
       root.zones = msg.zones
     } else if (msg.type === "seek" && typeof msg.seek === "number") {
@@ -111,7 +120,14 @@ BarWidget {
 
   // ------------------------------------------------------------ commands --
 
-  function command(payload) {
+  // Saves where the bridge finds the Roon Core: "" searches the network.
+  function configure(host, port) {
+    post("/config", { host: host, port: port })
+  }
+
+  function command(payload) { post("/command", payload) }
+
+  function post(path, payload) {
     var xhr = new XMLHttpRequest()
     xhr.onreadystatechange = function() {
       if (xhr.readyState !== XMLHttpRequest.DONE) return
@@ -119,7 +135,7 @@ BarWidget {
       root.lastError = strings.t("error.command").arg(Model.clampText(String(xhr.responseText || xhr.status || "?").trim(), 120))
       errorTimer.restart()
     }
-    xhr.open("POST", root.bridge + "/command")
+    xhr.open("POST", root.bridge + path)
     xhr.setRequestHeader("Content-Type", "application/json")
     xhr.send(JSON.stringify(payload))
   }
@@ -206,12 +222,15 @@ BarWidget {
     elide: Text.ElideRight
   }
 
-  PopupCard {
+  // A KeyboardPanel rather than a PopupCard: the card has a text field (the
+  // Roon Core address), and an xdg-popup never gets keyboard focus.
+  KeyboardPanel {
     id: popup
     anchorItem: root
     bar: root.bar
     owner: root
     open: root.popupOpen
+    focusTarget: column
     contentWidth: popup.fittedContentWidth(Style.space(360))
     contentHeight: popup.fittedContentHeight(column.implicitHeight)
 
@@ -219,55 +238,78 @@ BarWidget {
       id: column
       width: parent.width
       spacing: Style.space(10)
+      Keys.onEscapePressed: root.close()
 
-      // Status when there is nothing to control yet.
+      // Bridge missing, or nothing to control yet.
       Column {
         width: parent.width
         spacing: Style.space(4)
-        visible: !root.paired || root.zones.length === 0
+        visible: !root.bridgeUp || (root.paired && root.zones.length === 0)
 
         Label {
           width: parent.width
           wrapMode: Text.Wrap
           font.pixelSize: Style.font.subtitle
           font.bold: true
-          text: !root.bridgeUp ? strings.t("status.bridgeDown")
-            : !root.connected ? strings.t("status.connecting").arg(root.coreHost)
-            : !root.paired ? strings.t("status.authorize")
-            : strings.t("status.noZones")
+          text: !root.bridgeUp ? strings.t("status.bridgeDown") : strings.t("status.noZones")
         }
         Label {
           width: parent.width
           wrapMode: Text.Wrap
           color: root.fgDim
           font.pixelSize: Style.font.bodySmall
-          visible: text !== ""
-          text: !root.bridgeUp ? strings.t("status.bridgeHint")
-            : root.connected && !root.paired ? strings.t("status.authorizeHint") : ""
+          visible: !root.bridgeUp
+          text: strings.t("status.bridgeHint")
         }
       }
 
-      // Zones.
-      Flow {
+      // Zones, and the way into the connection settings.
+      Row {
         width: parent.width
         spacing: Style.space(4)
-        visible: root.paired && root.zones.length > 1
+        visible: root.bridgeUp
 
-        Repeater {
-          model: root.zones
-          Button {
-            required property var modelData
-            text: modelData.name
-            iconText: modelData.state === "playing" ? "\u{F040A}" : ""
-            iconSize: Style.font.bodySmall
-            fontSize: Style.font.bodySmall
-            foreground: root.fg
-            selected: root.zone && root.zone.id === modelData.id
-            bordered: selected
-            onClicked: { root.drawer = ""; root.selectZone(modelData) }
+        Flow {
+          id: zoneFlow
+          width: parent.width - settingsButton.width - parent.spacing
+          spacing: Style.space(4)
+
+          Repeater {
+            model: root.paired && root.zones.length > 1 ? root.zones : []
+            Button {
+              required property var modelData
+              text: modelData.name
+              iconText: modelData.state === "playing" ? "\u{F040A}" : ""
+              iconSize: Style.font.bodySmall
+              fontSize: Style.font.bodySmall
+              foreground: root.fg
+              selected: root.zone && root.zone.id === modelData.id
+              bordered: selected
+              onClicked: { root.drawer = ""; root.selectZone(modelData) }
+            }
           }
         }
+
+        Button {
+          id: settingsButton
+          iconText: "\u{F0493}"
+          tooltipText: strings.t("conn.settings")
+          foreground: root.fg
+          selected: root.settingsOpen
+          opacity: selected ? 1 : 0.55
+          onClicked: root.settingsOpen = !root.settingsOpen
+        }
       }
+
+      ConnectionSettings {
+        id: connection
+        width: parent.width
+        owner: root
+        strings: strings
+        visible: root.bridgeUp && (root.settingsOpen || !root.paired)
+      }
+
+      PanelSeparator { visible: connection.visible && !!root.zone; foreground: root.fg }
 
       // Now playing.
       Row {

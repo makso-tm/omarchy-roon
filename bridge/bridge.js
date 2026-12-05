@@ -7,9 +7,14 @@
 //                         connect and on every change, "seek" ticks between
 //   GET  /image/<key>?s=N album art as JPEG, cached in ~/.cache/roon-bridge
 //   POST /command         {"op": ..., ...}, see handleCommand()
+//   POST /config          {"host": "" | "<address>", "port": 9330}
 //
-// Configuration (environment, see ~/.config/roon-bridge/env):
-//   ROON_HOST (required), ROON_PORT (9330), BRIDGE_PORT (47811).
+// Finding the Roon Core: by default the bridge searches the local network
+// (Roon's own discovery). A fixed address is used instead when one is saved
+// through POST /config (the widget's "Roon Core" settings) in
+// $XDG_CONFIG_HOME/roon-bridge/settings.json, or, while nothing is saved,
+// when ROON_HOST (and ROON_PORT) is set in ~/.config/roon-bridge/env.
+// BRIDGE_PORT (47811) is also read from that file.
 // The pairing token lives in $XDG_STATE_HOME/roon-bridge/config.json.
 
 const http = require("http");
@@ -22,12 +27,7 @@ const RoonApiStatus = require("node-roon-api-status");
 const RoonApiTransport = require("node-roon-api-transport");
 const RoonApiImage = require("node-roon-api-image");
 
-const ROON_HOST = process.env.ROON_HOST || "";
-if (!ROON_HOST) {
-  console.error("ROON_HOST is not set (see ~/.config/roon-bridge/env)");
-  process.exit(2);
-}
-const ROON_PORT = parseInt(process.env.ROON_PORT || "9330", 10);
+const DEFAULT_ROON_PORT = 9330;
 const BRIDGE_PORT = parseInt(process.env.BRIDGE_PORT || "47811", 10);
 const QUEUE_ITEMS = 6;
 const MAX_TEXT = 300;
@@ -36,6 +36,43 @@ const MAX_CLIENTS = 16;
 const CACHE_DIR = path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), ".cache"), "roon-bridge", "images");
 const CACHE_MAX_FILES = 400;
 const STATE_DIR = path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "roon-bridge");
+const CONFIG_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "roon-bridge");
+const SETTINGS_FILE = path.join(CONFIG_DIR, "settings.json");
+
+// ------------------------------------------------------------ settings ---
+
+// Host names and IPv4 addresses; nothing that could change the URL's shape.
+const HOST_RE = /^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
+
+function validHost(h) { return h === "" || (typeof h === "string" && HOST_RE.test(h)); }
+function validPort(p) { return Number.isInteger(p) && p >= 1 && p <= 65535; }
+
+// The saved choice wins; with none saved, the env file gives a default;
+// with neither, the bridge searches the network.
+function loadSettings() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8"));
+    const host = typeof saved.host === "string" ? saved.host.trim() : "";
+    const port = saved.port === undefined ? DEFAULT_ROON_PORT : saved.port;
+    if (validHost(host) && validPort(port)) return { host, port, source: "settings" };
+    console.error(`ignoring invalid ${SETTINGS_FILE}`);
+  } catch (e) {
+    if (e.code !== "ENOENT") console.error(`ignoring unreadable ${SETTINGS_FILE}`);
+  }
+  const envHost = (process.env.ROON_HOST || "").trim();
+  const envPort = parseInt(process.env.ROON_PORT || String(DEFAULT_ROON_PORT), 10);
+  if (envHost && validHost(envHost) && validPort(envPort)) return { host: envHost, port: envPort, source: "env" };
+  return { host: "", port: DEFAULT_ROON_PORT, source: "default" };
+}
+
+function saveSettings(host, port) {
+  fs.mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
+  const tmp = SETTINGS_FILE + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify({ host, port }, null, 2) + "\n", { mode: 0o600 });
+  fs.renameSync(tmp, SETTINGS_FILE);
+}
+
+let settings = loadSettings();
 
 // node-roon-api keeps its pairing token in ./config.json: keep it in the
 // state directory, never next to the code.
@@ -48,7 +85,8 @@ const quietLogger = { log: () => {} };
 let core = null;          // set once Roon has authorized the extension
 let transport = null;
 let image = null;
-let socketOpen = false;   // connected, maybe still waiting for authorization
+let openSockets = 0;      // open Core connections, maybe still waiting for authorization
+let coreHost = "";        // address of the paired Core
 let zones = {};           // zone_id -> zone, as Roon sends it
 let queues = {};          // zone_id -> [queue items]
 let queueSubs = {};       // zone_id -> true while subscribed
@@ -65,7 +103,13 @@ const roon = new RoonApi({
   log_level: "none",
 
   core_found(c) {
+    // One Core at a time; a second one found on the network is left alone.
+    if (core && core.core_id !== c.core_id) {
+      console.log(`ignoring another core "${c.display_name}"`);
+      return;
+    }
     core = c;
+    coreHost = c.moo && c.moo.transport ? String(c.moo.transport.host || "") : "";
     transport = c.services.RoonApiTransport;
     image = c.services.RoonApiImage;
     zones = {};
@@ -78,8 +122,10 @@ const roon = new RoonApi({
   },
 
   core_lost(c) {
+    if (!core || core.core_id !== c.core_id) return;
     console.log(`lost core "${c.display_name}"`);
     core = null;
+    coreHost = "";
     transport = null;
     image = null;
     zones = {};
@@ -96,28 +142,81 @@ roon.init_services({
   provided_services: [status],
 });
 
-let moo = null;
-let reconnectTimer = null;
+// Every connection, found by discovery or made to a fixed address, passes
+// through here, so the state can tell "connected, waiting for authorization"
+// from "nothing reached yet".
+const baseWsConnect = RoonApi.prototype.ws_connect;
+roon.ws_connect = function(opts) {
+  let opened = false;
+  const userClose = opts.onclose;
+  const m = baseWsConnect.call(roon, Object.assign({}, opts, {
+    onclose: () => {
+      if (opened) { opened = false; openSockets--; scheduleState(); }
+      if (userClose) userClose();
+    },
+  }));
+  const onopen = m.transport.onopen;
+  m.transport.onopen = () => {
+    opened = true;
+    openSockets++;
+    scheduleState();
+    onopen();
+  };
+  return m;
+};
 
-function connect() {
+let generation = 0;       // bumped on every switch, so stale retries stop
+let manualMoo = null;
+let reconnectTimer = null;
+let discovering = false;
+
+function connectTo(host, port, gen) {
   reconnectTimer = null;
+  if (gen !== generation) return;
   let done = false;
   const retry = () => {
     if (done) return;
     done = true;
-    moo = null;
-    socketOpen = false;
+    manualMoo = null;
+    if (gen !== generation) return;
     scheduleState();
-    if (!reconnectTimer) reconnectTimer = setTimeout(connect, 5000);
+    if (!reconnectTimer) reconnectTimer = setTimeout(() => connectTo(host, port, gen), 5000);
   };
-  console.log(`connecting to ${ROON_HOST}:${ROON_PORT}`);
-  moo = roon.ws_connect({ host: ROON_HOST, port: ROON_PORT, onclose: retry, onerror: retry });
-  const openHandler = moo.transport.onopen;
-  moo.transport.onopen = () => {
-    socketOpen = true;
-    scheduleState();
-    openHandler();
-  };
+  console.log(`connecting to ${host}:${port}`);
+  manualMoo = roon.ws_connect({ host, port, onclose: retry, onerror: retry });
+}
+
+function startConnections() {
+  const gen = generation;
+  if (settings.host) {
+    connectTo(settings.host, settings.port, gen);
+  } else {
+    console.log("searching the network for a Roon Core");
+    discovering = true;
+    roon.start_discovery();
+  }
+  scheduleState();
+}
+
+function stopConnections() {
+  generation++;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  if (discovering) {
+    roon.stop_discovery();
+    roon.disconnect_all();
+    discovering = false;
+  }
+  if (manualMoo && manualMoo.transport) manualMoo.transport.close();
+  manualMoo = null;
+}
+
+function applySettings(host, port) {
+  saveSettings(host, port);
+  settings = loadSettings();
+  console.log(settings.host ? `core address set to ${settings.host}:${settings.port}` : "core address cleared; searching");
+  stopConnections();
+  startConnections();
 }
 
 function onZones(response, msg) {
@@ -236,8 +335,11 @@ function zoneState(z) {
 function snapshot() {
   return {
     type: "state",
-    host: ROON_HOST,
-    connected: socketOpen,
+    mode: settings.host ? "manual" : "auto",
+    configuredHost: settings.host,
+    configuredPort: settings.port,
+    host: coreHost || settings.host,
+    connected: openSockets > 0,
     paired: !!core,
     core: core ? text(core.display_name) : "",
     zones: Object.values(zones)
@@ -371,6 +473,23 @@ function send(res, code, message) {
   res.end(message + "\n");
 }
 
+// Reads a small JSON object body and hands it to `then`.
+function readJson(req, res, then) {
+  let body = "";
+  let tooBig = false;
+  req.on("data", chunk => {
+    body += chunk;
+    if (body.length > MAX_BODY) { tooBig = true; req.destroy(); }
+  });
+  req.on("end", () => {
+    if (tooBig) return;
+    let value;
+    try { value = JSON.parse(body); } catch (e) { return send(res, 400, "bad json"); }
+    if (!value || typeof value !== "object" || Array.isArray(value)) return send(res, 400, "bad request");
+    then(value);
+  });
+}
+
 const allowedHosts = new Set([`127.0.0.1:${BRIDGE_PORT}`, `localhost:${BRIDGE_PORT}`]);
 
 const server = http.createServer((req, res) => {
@@ -400,21 +519,18 @@ const server = http.createServer((req, res) => {
     return serveImage(img[1], size, res);
   }
 
+  if (req.method === "POST" && url.pathname === "/config") {
+    return readJson(req, res, cfg => {
+      const host = typeof cfg.host === "string" ? cfg.host.trim() : null;
+      const port = cfg.port === undefined ? DEFAULT_ROON_PORT : cfg.port;
+      if (host === null || !validHost(host) || !validPort(port)) return send(res, 400, "bad address");
+      try { applySettings(host, port); } catch (e) { return send(res, 500, "could not save settings"); }
+      send(res, 200, "ok");
+    });
+  }
+
   if (req.method === "POST" && url.pathname === "/command") {
-    let body = "";
-    let tooBig = false;
-    req.on("data", chunk => {
-      body += chunk;
-      if (body.length > MAX_BODY) { tooBig = true; req.destroy(); }
-    });
-    req.on("end", () => {
-      if (tooBig) return;
-      let cmd;
-      try { cmd = JSON.parse(body); } catch (e) { return send(res, 400, "bad json"); }
-      if (!cmd || typeof cmd !== "object") return send(res, 400, "bad command");
-      handleCommand(cmd, (code, message) => send(res, code, message));
-    });
-    return;
+    return readJson(req, res, cmd => handleCommand(cmd, (code, message) => send(res, code, message)));
   }
 
   send(res, 404, "not found");
@@ -422,7 +538,7 @@ const server = http.createServer((req, res) => {
 
 server.listen(BRIDGE_PORT, "127.0.0.1", () => {
   console.log(`listening on 127.0.0.1:${BRIDGE_PORT}`);
-  connect();
+  startConnections();
 });
 
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => process.exit(0));
