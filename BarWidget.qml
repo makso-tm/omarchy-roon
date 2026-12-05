@@ -169,12 +169,29 @@ BarWidget {
     return "ok"
   }
 
+  function ipcVolume(direction) {
+    if (!zone || !connected || volumeOutputs.length === 0) return "unhandled"
+    stepVolume(direction)
+    return "ok"
+  }
+
+  // Mutes every output of the zone, or unmutes them all when all are muted.
+  function ipcToggleMute() {
+    if (!zone || !connected || volumeOutputs.length === 0) return "unhandled"
+    var mute = volumeOutputs.some(function(o) { return !o.volume.muted })
+    volumeOutputs.forEach(function(o) { command({ op: "mute", output: o.id, mute: mute }) })
+    return "ok"
+  }
+
   ShellIpc {
     target: "io.github.makso-tm.roon"
 
     function playPause(): string { return root.ipcControl("playpause") }
     function next(): string { return root.ipcControl("next") }
     function previous(): string { return root.ipcControl("previous") }
+    function volumeUp(): string { return root.ipcVolume(1) }
+    function volumeDown(): string { return root.ipcVolume(-1) }
+    function toggleMute(): string { return root.ipcToggleMute() }
     function toggle(): string {
       if (root.popupOpen) root.close()
       else { root.drawer = ""; root.popupOpen = true }

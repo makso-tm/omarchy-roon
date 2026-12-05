@@ -10,6 +10,12 @@ and the project uses [Semantic Versioning](https://semver.org/).
 - Unit tests for `Model.js` and `tests/check.sh`, which GitHub Actions runs
   on every pull request.
 
+## [2.4.0] - 2026-12-05
+
+### Added
+- Shell IPC functions `volumeUp`, `volumeDown` and `toggleMute` for the zone
+  the widget shows; the README binds them to Ctrl + the volume keys.
+
 ## [2.3.0] - 2026-12-05
 
 ### Added
