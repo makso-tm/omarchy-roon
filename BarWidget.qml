@@ -71,6 +71,16 @@ BarWidget {
   property string drawer: ""   // "", "transfer" or "group"
   function close() { popupOpen = false; drawer = ""; settingsOpen = false; view = "player" }
 
+  // Shows the search view with its query field focused, opening the card if
+  // needed. The panel takes focus as it opens, so the field is focused after.
+  function openSearch() {
+    view = "search"
+    if (!popupOpen) { drawer = ""; popupOpen = true; searchFocusTimer.restart() }
+    else searchView.focusField()
+  }
+
+  Timer { id: searchFocusTimer; interval: 120; onTriggered: searchView.focusField() }
+
   function selectZone(z) {
     if (!z) return
     persistSettings({ zone: z.id, zoneName: z.name })
@@ -192,6 +202,11 @@ BarWidget {
     function volumeUp(): string { return root.ipcVolume(1) }
     function volumeDown(): string { return root.ipcVolume(-1) }
     function toggleMute(): string { return root.ipcToggleMute() }
+    function search(): string {
+      if (!root.paired) return "unhandled"
+      root.openSearch()
+      return "ok"
+    }
     function toggle(): string {
       if (root.popupOpen) root.close()
       else { root.drawer = ""; root.popupOpen = true }
@@ -294,6 +309,12 @@ BarWidget {
       width: parent.width
       spacing: Style.space(10)
       Keys.onEscapePressed: root.close()
+      Keys.onPressed: function(event) {
+        if (event.key === Qt.Key_F && (event.modifiers & Qt.ControlModifier) && root.paired) {
+          root.openSearch()
+          event.accepted = true
+        }
+      }
 
       // Bridge missing, or nothing to control yet.
       Column {
@@ -355,8 +376,8 @@ BarWidget {
           selected: root.view === "search"
           opacity: selected ? 1 : 0.55
           onClicked: {
-            root.view = root.view === "search" ? "player" : "search"
-            if (root.view === "search") searchView.focusField()
+            if (root.view === "search") root.view = "player"
+            else root.openSearch()
           }
         }
 
