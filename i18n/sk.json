@@ -43,5 +43,14 @@
   "conn.manual": "Pevná adresa",
   "conn.placeholder": "napr. 192.168.1.20 alebo roon-core.local",
   "conn.apply": "Pripojiť",
-  "conn.invalid": "Zadaj názov hostiteľa alebo IPv4 adresu, prípadne s :port."
+  "conn.invalid": "Zadaj názov hostiteľa alebo IPv4 adresu, prípadne s :port.",
+  "search.title": "Hľadať v knižnici",
+  "search.placeholder": "Interpreti, albumy, skladby…",
+  "search.go": "Hľadať",
+  "search.back": "Späť",
+  "search.busy": "Hľadám…",
+  "search.empty": "Nič sa nenašlo.",
+  "search.more": "Zobraziť viac",
+  "search.done": "Hotovo.",
+  "search.failed": "Roon na hľadanie neodpovedal."
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sets up the roon-bridge user service for the Roon bar widget.
-# Safe to run again (also after `omarchy plugin update`). Pass --refresh-deps
-# to fetch the pinned dependencies again. Touches only:
+# Safe to run again; run it after every `omarchy plugin update`. It fetches
+# the dependencies again when their pinned versions changed (or always with
+# --refresh-deps). Touches only:
 #   ~/.config/roon-bridge/env            (created from env.example if missing)
 #   ~/.config/systemd/user/roon-bridge.service
 # It does not change the bar or any other configuration.
@@ -17,7 +18,10 @@ done
 node_major=$(node -p 'process.versions.node.split(".")[0]')
 (( node_major >= 20 )) || { echo "Node.js 20 or newer is required (found $(node -v))" >&2; exit 1; }
 
-if [[ ${1:-} == --refresh-deps || ! -d $BRIDGE_DIR/node_modules ]]; then
+# Fetch the dependencies when they are missing or fetch-deps.sh pins a
+# different set than the one installed (after `omarchy plugin update`).
+pinned=$(sha256sum "$BRIDGE_DIR/fetch-deps.sh" | cut -d' ' -f1)
+if [[ ${1:-} == --refresh-deps || "$(cat "$BRIDGE_DIR/node_modules/.pinned" 2>/dev/null)" != "$pinned" ]]; then
   "$BRIDGE_DIR/fetch-deps.sh"
 fi
 

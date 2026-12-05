@@ -43,5 +43,14 @@
   "conn.manual": "Fixed address",
   "conn.placeholder": "e.g. 192.168.1.20 or roon-core.local",
   "conn.apply": "Connect",
-  "conn.invalid": "Enter a host name or an IPv4 address, optionally with :port."
+  "conn.invalid": "Enter a host name or an IPv4 address, optionally with :port.",
+  "search.title": "Search the library",
+  "search.placeholder": "Artists, albums, tracks…",
+  "search.go": "Search",
+  "search.back": "Back",
+  "search.busy": "Searching…",
+  "search.empty": "Nothing found.",
+  "search.more": "Show more",
+  "search.done": "Done.",
+  "search.failed": "Roon did not answer the search."
 }

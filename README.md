@@ -2,11 +2,12 @@
 
 An Omarchy shell bar widget that controls [Roon](https://roon.app) zones: what
 plays where, play/pause, previous/next, seek, shuffle, repeat, Roon Radio,
-per-output volume and mute, a queue preview, zone transfer and grouping.
+per-output volume and mute, a queue preview, library search, zone transfer
+and grouping.
 
 Plugin ID: `io.github.makso-tm.roon`
 
-![The Roon widget in the bar with its card open](preview.png)
+![The Roon widget in the bar; the card with connection settings and the player, and the card searching the library](preview.png)
 
 ```
 Roon Core (LAN) ⇄ roon-bridge (Node.js, systemd user service) ⇄ 127.0.0.1:47811 ⇄ bar widget (QML)
@@ -33,6 +34,7 @@ of the repository) at pinned versions:
 | node-roon-api-status | github.com/RoonLabs/node-roon-api-status | commit `504c918d` | Apache-2.0 |
 | node-roon-api-transport | github.com/RoonLabs/node-roon-api-transport | commit `2ee60008` | Apache-2.0 |
 | node-roon-api-image | github.com/RoonLabs/node-roon-api-image | commit `a5f0efaf` | Apache-2.0 |
+| node-roon-api-browse | github.com/RoonLabs/node-roon-api-browse | commit `98adcbab` | Apache-2.0 |
 | ws | registry.npmjs.org | 8.23.1, sha512 checked | MIT |
 
 npm is not needed. Downloaded code is never piped into a shell; git
@@ -66,12 +68,20 @@ omarchy plugin update io.github.makso-tm.roon
 omarchy restart shell
 ```
 
-Run `install.sh --refresh-deps` when the changelog says the dependencies changed.
+`install.sh` fetches the dependencies again whenever their pinned versions
+changed. When an update adds a Roon service (as 2.2.0 did with browsing),
+Roon asks to enable the extension again under **Settings → Extensions**.
 
 ## Usage
 
 In the bar: **left click** opens the card, **middle click** plays/pauses,
 the **wheel** changes the volume, **right click** switches to the next zone.
+
+In the card, the **search** button searches your Roon library (local files and
+streaming services you added to Roon). Results drill down the way they do in
+Roon: artist → albums → tracks. Albums and tracks offer Roon's own actions:
+**Play Now**, **Add Next**, **Queue**, **Start Radio**. They act on the zone
+shown in the card. **Escape** closes the card.
 
 ## Configuration
 
@@ -129,6 +139,9 @@ cache stay in place. Finally, disable or remove “Omarchy” under
   `settings`, `transfer`, `group` or `ungroup`
 - `POST /config` with `{"host": "", "port": 9330}`: an empty host searches the
   network, otherwise the bridge connects to that address; saved and applied at once
+- `POST /browse` with `{"op": ..., "zone": "<zone id>"}`: `search` (`query`),
+  `open` (`itemKey`), `back`, or `more` (`offset`). It replies with the list
+  (`title`, `level`, `count`, `items`), a `message`, or `none` after an action
 
 ## License
 

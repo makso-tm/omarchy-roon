@@ -23,6 +23,7 @@ roon_lib node-roon-api           055dae6c2ac45b6c738aa3b9e5ac1fd722ed60e8
 roon_lib node-roon-api-status    504c918d6da267e03fbb4337befa71ca3d3c7526
 roon_lib node-roon-api-transport 2ee60008a4cdb90c34ff3de58bb4b949067f1d20
 roon_lib node-roon-api-image     a5f0efaf2dfb5457e91abe326c3a40d865131d32
+roon_lib node-roon-api-browse    98adcbaba3a30fd6ce109c1f04cd361536143222
 
 WS_VERSION=8.23.1
 WS_SHA512=1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==
@@ -34,6 +35,9 @@ mkdir ws && tar -xzf ws.tgz -C ws --strip-components=1 && rm ws.tgz
 mkdir node-uuid
 echo 'module.exports = { v4: () => require("crypto").randomUUID() };' > node-uuid/index.js
 echo '{"name":"node-uuid","version":"1.4.8-shim","main":"index.js"}' > node-uuid/package.json
+
+# Lets install.sh tell when the pinned set has changed.
+sha256sum ../fetch-deps.sh | cut -d' ' -f1 > .pinned
 
 cd ..
 rm -rf node_modules
