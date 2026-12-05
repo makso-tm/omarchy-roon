@@ -161,6 +161,27 @@ BarWidget {
 
   function control(what) { if (zone) command({ op: "control", zone: zone.id, control: what }) }
 
+  // Keyboard shortcuts: omarchy-shell io.github.makso-tm.roon <function>, or
+  // { ipc = "io.github.makso-tm.roon.playPause" } in a Hyprland binding.
+  function ipcControl(what) {
+    if (!zone || !connected) return "unhandled"
+    control(what)
+    return "ok"
+  }
+
+  ShellIpc {
+    target: "io.github.makso-tm.roon"
+
+    function playPause(): string { return root.ipcControl("playpause") }
+    function next(): string { return root.ipcControl("next") }
+    function previous(): string { return root.ipcControl("previous") }
+    function toggle(): string {
+      if (root.popupOpen) root.close()
+      else { root.drawer = ""; root.popupOpen = true }
+      return "ok"
+    }
+  }
+
   function stepVolume(direction) {
     volumeOutputs.forEach(function(o) {
       command({ op: "volume", output: o.id, how: "relative_step", value: direction })
