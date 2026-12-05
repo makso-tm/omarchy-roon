@@ -143,6 +143,12 @@ cache stay in place. Finally, disable or remove “Omarchy” under
   `open` (`itemKey`), `back`, or `more` (`offset`). It replies with the list
   (`title`, `level`, `count`, `items`), a `message`, or `none` after an action
 
+## Reporting problems
+
+Open an issue with the **Bug report** or **Feature request** form. The bug
+form asks for the plugin, Omarchy and Node.js versions and the bridge log;
+remove IP addresses and zone names from logs before pasting them.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). The Roon API libraries fetched at install time are
