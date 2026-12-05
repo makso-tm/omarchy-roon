@@ -86,6 +86,19 @@ BarWidget {
     persistSettings({ zone: z.id, zoneName: z.name })
   }
 
+  // Switching from the bar or the keyboard: the label shows the new zone's
+  // name for a moment, since nothing else says which zone was picked.
+  property string zoneFlash: ""
+  Timer { id: zoneFlashTimer; interval: 2500; onTriggered: root.zoneFlash = "" }
+
+  function switchZone(z) {
+    if (!z) return false
+    selectZone(z)
+    zoneFlash = z.name
+    zoneFlashTimer.restart()
+    return true
+  }
+
   // -------------------------------------------------------------- events --
 
   function handleLine(line) {
@@ -202,6 +215,8 @@ BarWidget {
     function volumeUp(): string { return root.ipcVolume(1) }
     function volumeDown(): string { return root.ipcVolume(-1) }
     function toggleMute(): string { return root.ipcToggleMute() }
+    function nextZone(): string { return root.switchZone(Model.nextZone(root.zones, root.zone)) ? "ok" : "unhandled" }
+    function previousZone(): string { return root.switchZone(Model.previousZone(root.zones, root.zone)) ? "ok" : "unhandled" }
     function search(): string {
       if (!root.paired) return "unhandled"
       root.openSearch()
@@ -224,6 +239,7 @@ BarWidget {
 
   readonly property string glyph: !paired ? "\u{F075A}" : isPlaying ? "\u{F03E4}" : "\u{F040A}"
   readonly property string label: {
+    if (zoneFlash !== "") return zoneFlash
     if (!zone) return ""
     if (!np) return zone.name
     return np.title + (np.artist ? " – " + np.artist : "")
@@ -269,7 +285,7 @@ BarWidget {
 
     onClicked: function(mouse) {
       if (mouse.button === Qt.MiddleButton) root.control("playpause")
-      else if (mouse.button === Qt.RightButton) root.selectZone(Model.nextZone(root.zones, root.zone))
+      else if (mouse.button === Qt.RightButton) root.switchZone(Model.nextZone(root.zones, root.zone))
       else { root.drawer = ""; root.popupOpen = !root.popupOpen }
     }
     onWheel: function(wheel) {

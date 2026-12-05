@@ -42,6 +42,14 @@ function nextZone(zones, current) {
   return zones[0]
 }
 
+function previousZone(zones, current) {
+  if (!zones || zones.length === 0) return null
+  if (!current) return zones[zones.length - 1]
+  for (var i = 0; i < zones.length; i++)
+    if (zones[i].id === current.id) return zones[(i + zones.length - 1) % zones.length]
+  return zones[zones.length - 1]
+}
+
 function formatTime(seconds) {
   if (typeof seconds !== "number" || !isFinite(seconds) || seconds < 0) return "–:––"
   var s = Math.floor(seconds)
