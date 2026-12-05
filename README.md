@@ -180,6 +180,19 @@ cache stay in place. Finally, disable or remove “Omarchy” under
   `open` (`itemKey`), `back`, or `more` (`offset`). It replies with the list
   (`title`, `level`, `count`, `items`), a `message`, or `none` after an action
 
+## Development
+
+```bash
+tests/check.sh
+```
+
+runs the unit tests for `Model.js` (Node's built-in test runner, no
+dependencies), `node --check` on the bridge, `bash -n` and ShellCheck on the
+scripts, and checks that the JSON files parse, that the translations have the
+same keys, and that the manifest version has a CHANGELOG entry. GitHub
+Actions runs the same script on every pull request. The QML needs the shell:
+check it with `omarchy plugin validate .` and `omarchy agent look plugin .`.
+
 ## Reporting problems
 
 Open an issue with the **Bug report** or **Feature request** form. The bug
