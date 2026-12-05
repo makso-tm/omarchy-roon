@@ -1,0 +1,98 @@
+name: Bug report
+description: Something in the Roon widget or roon-bridge does not work as it should.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Please remove anything private from logs
+        and screenshots first: IP addresses, host names, zone and device names.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the card
+        2. Click …
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      multiple: true
+      options:
+        - Bar label
+        - Card – player, volume, queue
+        - Card – library search
+        - Card – connection settings
+        - Transfer or grouping
+        - roon-bridge service / installation
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How does the bridge find the Roon Core?
+      options:
+        - Find automatically
+        - Fixed address
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: '`jq -r .version ~/.config/omarchy/plugins/io.github.makso-tm.roon/manifest.json`'
+      placeholder: "2.2.0"
+    validations:
+      required: true
+  - type: input
+    id: omarchy-version
+    attributes:
+      label: Omarchy version
+      description: '`omarchy version`'
+    validations:
+      required: true
+  - type: input
+    id: node-version
+    attributes:
+      label: Node.js version
+      description: '`node -v`'
+  - type: input
+    id: roon-version
+    attributes:
+      label: Roon Core version
+      description: Roon → Settings → About
+  - type: textarea
+    id: bridge-log
+    attributes:
+      label: Bridge log
+      description: '`journalctl --user -u roon-bridge -n 50 --no-pager`'
+      render: shell
+  - type: textarea
+    id: shell-log
+    attributes:
+      label: Shell log
+      description: '`journalctl --user -n 300 --no-pager | grep -i makso-tm.roon`'
+      render: shell
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I ran `bridge/install.sh` again and restarted the shell (`omarchy restart shell`) after updating.
+          required: false
+        - label: I removed private details (IP addresses, host, zone and device names) from what I pasted.
+          required: true

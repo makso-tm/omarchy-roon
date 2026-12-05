@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Roon itself
+    url: https://community.roonlabs.com/
+    about: Problems with Roon, its Core or your audio devices belong in the Roon community.
+  - name: Omarchy
+    url: https://omarchy.org/
+    about: Problems with the Omarchy shell or bar in general.
