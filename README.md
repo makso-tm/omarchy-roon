@@ -90,6 +90,10 @@ The widget answers shell IPC on the target `io.github.makso-tm.roon`:
 - `playPause`, `next` and `previous` act on the zone the widget shows. They
   return `ok` once the command is sent to the bridge, or `unhandled` while no
   zone is connected. Roon's own errors show in the card.
+- `volumeUp` and `volumeDown` step every output of the zone by one Roon
+  volume step, like the mouse wheel. `toggleMute` mutes them all, or unmutes
+  them when all are muted. They return `ok` once sent, or `unhandled` while no
+  zone is connected or its outputs have fixed volume.
 - `toggle` opens or closes the card and always returns `ok`.
 
 ```bash
@@ -104,10 +108,14 @@ o.bind("SUPER + ALT + P", "Roon play/pause", { ipc = "io.github.makso-tm.roon.pl
 o.bind("SUPER + ALT + N", "Roon next track", { ipc = "io.github.makso-tm.roon.next" }, { locked = true })
 o.bind("SUPER + ALT + B", "Roon previous track", { ipc = "io.github.makso-tm.roon.previous" }, { locked = true })
 o.bind("SUPER + ALT + R", "Roon card", { ipc = "io.github.makso-tm.roon.toggle" })
+o.bind("CTRL + XF86AudioRaiseVolume", "Roon volume up", { ipc = "io.github.makso-tm.roon.volumeUp" }, { locked = true, repeating = true })
+o.bind("CTRL + XF86AudioLowerVolume", "Roon volume down", { ipc = "io.github.makso-tm.roon.volumeDown" }, { locked = true, repeating = true })
+o.bind("CTRL + XF86AudioMute", "Roon mute", { ipc = "io.github.makso-tm.roon.toggleMute" }, { locked = true })
 ```
 
 Check first that the keys are free (`omarchy menu keybindings --print`).
-`locked = true` keeps playback keys working on the lock screen.
+`locked = true` keeps playback keys working on the lock screen, and
+`repeating = true` repeats a volume step while the key is held.
 
 The media keys (`XF86AudioPlay` and friends) stay with the shell's MPRIS
 player, which does not see Roon zones on other devices.
