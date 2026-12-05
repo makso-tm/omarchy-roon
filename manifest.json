@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.makso-tm.roon",
   "name": "Roon",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "author": "makso-tm",
   "license": "MIT",
   "description": "Control Roon zones from the bar and the media keys: now playing, transport, seek, volume, library search, transfer and grouping. Needs the bundled roon-bridge service.",

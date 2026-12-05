@@ -105,3 +105,16 @@ function formatAddress(host, port) {
   if (!host) return ""
   return port && port !== 9330 ? host + ":" + port : host
 }
+
+// Snaps a slider value to the output's volume step, counted from its minimum,
+// and clamps it to the range. Keeps fractional steps such as 0.5 dB and trims
+// floating-point noise (-20.499999 becomes -20.5).
+function snapVolume(value, volume) {
+  var v = volume || {}
+  var min = typeof v.min === "number" ? v.min : 0
+  var max = typeof v.max === "number" ? v.max : 100
+  var step = typeof v.step === "number" && v.step > 0 ? v.step : 1
+  var snapped = min + Math.round((value - min) / step) * step
+  snapped = Math.max(min, Math.min(max, snapped))
+  return Math.round(snapped * 1e6) / 1e6
+}
