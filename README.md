@@ -6,6 +6,8 @@ per-output volume and mute, a queue preview, zone transfer and grouping.
 
 Plugin ID: `io.github.makso-tm.roon`
 
+![The Roon widget in the bar with its card open](preview.png)
+
 ```
 Roon Core (LAN) ⇄ roon-bridge (Node.js, systemd user service) ⇄ 127.0.0.1:47811 ⇄ bar widget (QML)
 ```
