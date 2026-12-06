@@ -222,6 +222,12 @@ same keys, and that the manifest version has a CHANGELOG entry. GitHub
 Actions runs the same script on every pull request. The QML needs the shell:
 check it with `omarchy plugin validate .` and `omarchy agent look plugin .`.
 
+Releases are weekly. Pull requests do not change the version or `CHANGELOG.md`:
+a change users notice adds a fragment in `changelog.d/` (see its README), and one
+release pull request a week bumps the version, collects the fragments into
+`CHANGELOG.md` and brings the changes to `main`. Urgent fixes go out at once as a
+hotfix.
+
 ## Reporting problems
 
 Open an issue with the **Bug report** or **Feature request** form. The bug

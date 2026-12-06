@@ -56,6 +56,18 @@ for (const f of files) {
 process.exit(ok ? 0 : 1)
 JS
 
+step "changelog fragments"
+for f in changelog.d/*; do
+  name=${f#changelog.d/}
+  [ "$name" = README.md ] && continue
+  [[ "$name" =~ ^[0-9]+-[a-z0-9-]+\.md$ ]] || { fail "$f: name must be <issue>-<short-description>.md"; continue; }
+  bad=$(grep -nvE '^(### (Added|Changed|Fixed|Removed|Security|Breaking)|- .+|  .+|)$' "$f" || true)
+  [ -z "$bad" ] || fail "$f: only Keep a Changelog headings and bullets: $bad"
+  grep -qE '^### ' "$f" || fail "$f: no section heading"
+  grep -qE '^- ' "$f" || fail "$f: no entry"
+done
+echo "ok"
+
 step "manifest version is in the CHANGELOG"
 version=$(node -p 'require("./manifest.json").version')
 if grep -q "^## \[$version\] - [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}$" CHANGELOG.md; then
