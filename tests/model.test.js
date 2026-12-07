@@ -131,6 +131,13 @@ test("parseAddress rejects bad input", () => {
     assert.equal(M.parseAddress(bad), null, String(bad))
 })
 
+test("parseAddress accepts one trailing dot on a host name (#26)", () => {
+  assert.deepEqual({ ...M.parseAddress("core.example.com.") }, { host: "core.example.com.", port: 9330 })
+  assert.deepEqual({ ...M.parseAddress("core.example.com.:9100") }, { host: "core.example.com.", port: 9100 })
+  for (const bad of ["core.example.com..", ".", "..", ".core", "core..lan"])
+    assert.equal(M.parseAddress(bad), null, bad)
+})
+
 test("formatAddress hides the default port", () => {
   assert.equal(M.formatAddress("core", 9330), "core")
   assert.equal(M.formatAddress("core", 9100), "core:9100")
@@ -157,4 +164,14 @@ test("snapVolume keeps fractional steps", () => {
   assert.equal(M.snapVolume(150, whole), 100)
   assert.equal(M.snapVolume(-3, whole), 0)
   assert.equal(M.snapVolume(7.4, {}), 7)
+})
+
+test("needsFollow sends until the bridge confirms the selected zone (#25)", () => {
+  assert.equal(M.needsFollow("a", "", ""), true)            // first time after a reconnect
+  assert.equal(M.needsFollow("a", "a", ""), false)          // confirmed: no duplicates
+  assert.equal(M.needsFollow("a", "", "a"), false)          // already on its way
+  assert.equal(M.needsFollow("b", "a", ""), true)           // another zone selected
+  assert.equal(M.needsFollow("b", "a", "c"), true)          // selection changed while one is out
+  assert.equal(M.needsFollow("a", "a", "b"), true)          // back to the confirmed zone overrides b
+  assert.equal(M.needsFollow("", "a", ""), false)
 })

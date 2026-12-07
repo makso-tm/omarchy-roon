@@ -25,8 +25,11 @@ Column {
     var address = Model.parseAddress(field.text, 9330)
     if (!address) { settings.error = t("conn.invalid"); return }
     settings.error = ""
-    owner.configure(address.host, address.port)
-    settings.editing = false
+    // Keep the field open with what was typed until the bridge has saved it:
+    // after a failure (shown by the widget) the user can simply try again (#28).
+    owner.configure(address.host, address.port, function(ok) {
+      if (ok) settings.editing = false
+    })
   }
 
   component Label: Text {

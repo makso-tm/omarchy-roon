@@ -103,14 +103,49 @@ BarWidget {
 
   // Tells the bridge which zone this widget shows, so its MPRIS player (and
   // with it the media keys) follows. Sent when the zone changes, and again
-  // after the bridge reconnects.
-  property string followedZoneId: ""
+  // after the bridge reconnects; a failed request is retried until the bridge
+  // confirms it (#25).
+  property string followedZoneId: ""   // confirmed by the bridge
+  property string followPending: ""    // sent, or waiting to be retried
+  property int followSeq: 0            // bumped to drop answers to older requests
   onZoneChanged: syncFollow()
 
   function syncFollow() {
-    if (!bridgeUp || !zone || zone.id === followedZoneId) return
-    followedZoneId = zone.id
-    post("/command", { op: "follow", zone: zone.id })
+    if (!bridgeUp || !zone || !Model.needsFollow(zone.id, followedZoneId, followPending)) return
+    var id = zone.id
+    var seq = ++followSeq
+    followPending = id
+    followRetry.stop()
+    post("/command", { op: "follow", zone: id }, function(ok) {
+      if (seq !== root.followSeq) return   // a newer selection or a reconnect took over
+      if (ok) {
+        root.followPending = ""
+        root.followedZoneId = id
+        followRetry.interval = 2000
+      } else {
+        followRetry.start()
+      }
+    })
+  }
+
+  function resetFollow() {
+    followSeq++
+    followRetry.stop()
+    followRetry.interval = 2000
+    followPending = ""
+    followedZoneId = ""
+  }
+
+  // Retries the pending follow, waiting longer each time, up to 30 s.
+  Timer {
+    id: followRetry
+    interval: 2000
+    onTriggered: {
+      var id = root.followPending
+      root.followPending = ""
+      interval = Math.min(interval * 2, 30000)
+      if (id !== "") root.syncFollow()
+    }
   }
 
   function handleLine(line) {
@@ -141,7 +176,7 @@ BarWidget {
     running: true
     stdout: SplitParser { onRead: function(data) { root.handleLine(data) } }
     onExited: function() {
-      root.followedZoneId = ""
+      root.resetFollow()
       root.bridgeUp = false
       root.connected = false
       root.paired = false
@@ -159,8 +194,9 @@ BarWidget {
   // ------------------------------------------------------------ commands --
 
   // Saves where the bridge finds the Roon Core: "" searches the network.
-  function configure(host, port) {
-    post("/config", { host: host, port: port })
+  // `done(ok)`, if given, runs when the bridge answers.
+  function configure(host, port, done) {
+    post("/config", { host: host, port: port }, done)
   }
 
   // `done(ok)`, if given, runs when the bridge answers.

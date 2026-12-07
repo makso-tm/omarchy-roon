@@ -82,12 +82,23 @@ function groupCandidates(zones, zone) {
   return out
 }
 
+// Whether the widget must tell the bridge to follow `zoneId` (#25). `acked` is
+// the zone the bridge confirmed, `pending` one whose request is still out (or
+// waiting to be retried). While a request is out, only a different selection
+// sends another: even going back to the confirmed zone, which the pending
+// request is about to replace.
+function needsFollow(zoneId, acked, pending) {
+  if (!zoneId) return false
+  return pending ? zoneId !== pending : zoneId !== acked
+}
+
 function nextLoop(loop) {
   return loop === "disabled" ? "loop" : loop === "loop" ? "loop_one" : "disabled"
 }
 
-// Host names and IPv4 addresses, as the bridge accepts them.
-var HOST_RE = /^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/
+// Host names and IPv4 addresses, as the bridge accepts them (bridge/settings.js),
+// including a fully qualified name with one trailing dot.
+var HOST_RE = /^(?=.{1,253}\.?$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$/
 
 // "host" or "host:port" typed by the user -> { host, port }, or null.
 function parseAddress(text, defaultPort) {

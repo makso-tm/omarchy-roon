@@ -9,8 +9,11 @@
 set -euo pipefail
 
 BRIDGE_DIR="$(dirname "$(readlink -f "$0")")"
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/roon-bridge"
-UNIT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/roon-bridge.service"
+# The service gets this root too, so the bridge writes settings.json next to the
+# env file even when the user manager has another (or no) XDG_CONFIG_HOME.
+CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}"
+CONFIG_DIR="$CONFIG_ROOT/roon-bridge"
+UNIT="$CONFIG_ROOT/systemd/user/roon-bridge.service"
 
 for cmd in node git curl openssl tar systemctl; do
   command -v "$cmd" >/dev/null || { echo "missing dependency: $cmd" >&2; exit 1; }
@@ -31,14 +34,15 @@ if [[ ! -f $CONFIG_DIR/env ]]; then
   echo "created $CONFIG_DIR/env"
 fi
 
-# Quotes one argument for a systemd unit line: backslashes and quotes are
-# escaped, and % and $ doubled so systemd takes them literally.
+# Quotes one value for a systemd unit line: backslashes and quotes are
+# escaped and % doubled, so systemd takes it literally. A $ needs nothing:
+# Environment= never expands variables, and ExecStart= is written with the ":"
+# prefix, which turns expansion off for the executable and its arguments alike.
 unit_quote() {
   local s=$1
   s=${s//\\/\\\\}
   s=${s//\"/\\\"}
   s=${s//%/%%}
-  s=${s//\$/\$\$}
   printf '"%s"' "$s"
 }
 
@@ -52,7 +56,8 @@ After=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=${CONFIG_DIR//%/%%}/env
-ExecStart=$(unit_quote "$(command -v node)") $(unit_quote "$BRIDGE_DIR/bridge.js")
+Environment=$(unit_quote "XDG_CONFIG_HOME=$CONFIG_ROOT")
+ExecStart=:$(unit_quote "$(command -v node)") $(unit_quote "$BRIDGE_DIR/bridge.js")
 Restart=on-failure
 RestartSec=5
 
