@@ -34,6 +34,16 @@ if [[ ! -f $CONFIG_DIR/env ]]; then
   echo "created $CONFIG_DIR/env"
 fi
 
+# Older units took XDG_CONFIG_HOME from the user manager, so the address saved
+# from the widget may sit under that root. Bring it along once, never over a
+# settings.json already here.
+manager_root=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^XDG_CONFIG_HOME=//p')
+manager_root=${manager_root:-$HOME/.config}
+if [[ $manager_root != "$CONFIG_ROOT" && -f $manager_root/roon-bridge/settings.json && ! -e $CONFIG_DIR/settings.json ]]; then
+  install -m 600 "$manager_root/roon-bridge/settings.json" "$CONFIG_DIR/settings.json"
+  echo "copied the saved Roon Core address from $manager_root/roon-bridge"
+fi
+
 # Quotes one value for a systemd unit line: backslashes and quotes are
 # escaped and % doubled, so systemd takes it literally. A $ needs nothing:
 # Environment= never expands variables, and ExecStart= is written with the ":"

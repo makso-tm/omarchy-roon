@@ -115,6 +115,9 @@ BarWidget {
     var id = zone.id
     var seq = ++followSeq
     followPending = id
+    // Until this request is confirmed, which zone the bridge follows is unknown:
+    // an earlier request may have reached it even if its answer got lost.
+    followedZoneId = ""
     followRetry.stop()
     post("/command", { op: "follow", zone: id }, function(ok) {
       if (seq !== root.followSeq) return   // a newer selection or a reconnect took over
