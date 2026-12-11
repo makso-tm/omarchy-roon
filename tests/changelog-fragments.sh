@@ -30,6 +30,8 @@ for f in "$dir"/*; do
       if (open && ref == 1) print "line " start ": the entry does not cite issue #" issue ", the number in the file name"
       open = 0
     }
+    # Fragments saved with CRLF line endings are valid: drop the trailing \r.
+    { sub(/\r$/, "") }
     /^### (Added|Changed|Fixed|Removed|Security|Breaking)$/ { done_entry(); section = 1; next }
     /^- ./ { done_entry(); if (!section) print "line " NR ": entry before the first ### heading"
              open = 1; start = NR; entries++; ref = refs($0); next }

@@ -43,6 +43,13 @@ test("valid fragments pass", () => {
   passes({ "012-fix.md": "### Fixed\n- Leading zeros in the name (#12).\n" })
 })
 
+test("CRLF line endings are accepted like LF", () => {
+  const lf = "### Fixed\n- A thing that is long\n  works again (#13, #12).\n\n### Added\n- Another (#12).\n"
+  passes({ "12-fix.md": lf })
+  passes({ "12-fix.md": lf.replace(/\n/g, "\r\n") })
+  fails({ "12-fix.md": "### Fixed\r\n- A thing works (#13).\r\n" }, /does not cite issue #12/)
+})
+
 test("an entry must cite the issue in its file name", () => {
   fails({ "12-fix.md": "### Fixed\n- A thing works (#13).\n" }, /does not cite issue #12/)
   fails({ "12-fix.md": "### Fixed\n- A thing works (#120).\n" }, /does not cite issue #12/)
