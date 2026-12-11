@@ -158,10 +158,10 @@ BarWidget {
       root.bridgeUp = true
       root.connected = !!msg.connected
       root.paired = !!msg.paired
-      root.coreHost = Model.clampText(msg.host, 253)
+      root.coreHost = Model.clampText(msg.host, Model.MAX_HOST)
       root.coreName = Model.clampText(msg.core, 120)
       root.mode = msg.mode === "manual" ? "manual" : "auto"
-      root.configuredHost = Model.clampText(msg.configuredHost, 253)
+      root.configuredHost = Model.clampText(msg.configuredHost, Model.MAX_HOST)
       root.configuredPort = typeof msg.configuredPort === "number" ? msg.configuredPort : 9330
       root.seekByZone = ({})
       root.zones = msg.zones

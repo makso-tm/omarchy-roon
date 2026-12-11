@@ -99,6 +99,10 @@ function nextLoop(loop) {
 // including a fully qualified name with one trailing dot.
 var HOST_RE = /^(?=.{1,253}\.?$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$/
 
+// The longest host HOST_RE accepts: 253 characters and a trailing dot. Host
+// names from the bridge are clamped to this, so a valid one stays whole.
+var MAX_HOST = 254
+
 // "host" or "host:port" typed by the user -> { host, port }, or null.
 function parseAddress(text, defaultPort) {
   var t = String(text || "").trim()

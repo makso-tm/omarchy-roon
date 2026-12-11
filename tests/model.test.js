@@ -175,3 +175,11 @@ test("needsFollow sends until the bridge confirms the selected zone (#25)", () =
   assert.equal(M.needsFollow("a", "a", "b"), true)          // back to the confirmed zone overrides b
   assert.equal(M.needsFollow("", "a", ""), false)
 })
+
+test("the longest valid host name survives the widget's clamp (#26)", () => {
+  const label = "a".repeat(63)
+  const name = [label, label, label, "a".repeat(61)].join(".") + "."   // 253 characters and the dot
+  assert.equal(name.length, 254)
+  assert.equal(M.parseAddress(name).host, name)
+  assert.equal(M.clampText(name, M.MAX_HOST), name)
+})
