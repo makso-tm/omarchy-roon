@@ -58,3 +58,16 @@ test("a settings.json without a usable host falls back to ROON_HOST", () => {
     } finally { s.cleanup() }
   }
 })
+
+test("a ROON_PORT that is not a whole number falls back to discovery", () => {
+  const s = scratch()
+  try {
+    for (const bad of ["9330.5", "9330abc", "0x2462", "-9330", "1e4", "70000", "0"])
+      assert.deepEqual(S.loadSettings(s.file, { ROON_HOST: "core.example.com", ROON_PORT: bad }, quiet),
+        { host: "", port: 9330, source: "default" }, bad)
+    assert.deepEqual(S.loadSettings(s.file, { ROON_HOST: "core.example.com", ROON_PORT: " 9100 " }, quiet),
+      { host: "core.example.com", port: 9100, source: "env" })
+    assert.deepEqual(S.loadSettings(s.file, { ROON_HOST: "core.example.com" }, quiet),
+      { host: "core.example.com", port: 9330, source: "env" })
+  } finally { s.cleanup() }
+})

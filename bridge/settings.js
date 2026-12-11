@@ -31,7 +31,9 @@ function loadSettings(file, env = process.env, log = console.error) {
     if (e.code !== "ENOENT") log(`ignoring unreadable ${file}`);
   }
   const envHost = (env.ROON_HOST || "").trim();
-  const envPort = parseInt(env.ROON_PORT || String(DEFAULT_ROON_PORT), 10);
+  // The whole value must be digits: parseInt alone would read "9330.5" as 9330.
+  const envPortText = (env.ROON_PORT || "").trim() || String(DEFAULT_ROON_PORT);
+  const envPort = /^\d+$/.test(envPortText) ? parseInt(envPortText, 10) : NaN;
   if (envHost && validHost(envHost) && validPort(envPort)) return { host: envHost, port: envPort, source: "env" };
   return { host: "", port: DEFAULT_ROON_PORT, source: "default" };
 }
