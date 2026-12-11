@@ -190,3 +190,19 @@ test("needsFollow sends one request at a time (#25)", () => {
   assert.equal(M.needsFollow("a", "a", "", false), false)   // back on a before the answer: nothing to send
   assert.equal(M.needsFollow("b", "", "", false), true)     // a failed while b was selected: b right away
 })
+
+test("connectionAction: the last connection choice wins (#28)", () => {
+  // Automatic search chosen while a fixed address is still being saved: it
+  // waits instead of being dropped because the bridge still reports "auto".
+  assert.equal(M.connectionAction("auto", "auto", "", true), "queue")
+  assert.equal(M.connectionAction("manual", "auto", "", true), "queue")
+  // Decided again when the save answers: after the fixed address was saved it
+  // is sent, even before the bridge reports the new mode ...
+  assert.equal(M.connectionAction("auto", "auto", "manual", false), "send")
+  // ... and after a failed save the bridge still searches, so nothing is sent.
+  assert.equal(M.connectionAction("auto", "auto", "", false), "skip")
+  assert.equal(M.connectionAction("auto", "manual", "", false), "send")
+  assert.equal(M.connectionAction("auto", "manual", "auto", false), "skip")
+  assert.equal(M.connectionAction("manual", "manual", "", false), "send")
+  assert.equal(M.connectionAction("manual", "auto", "auto", false), "send")
+})

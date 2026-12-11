@@ -223,7 +223,7 @@ BarWidget {
   // `done(ok)`, if given, runs when the bridge answers. post() returns the
   // request, so a caller can abort one that gets no answer.
   function configure(host, port, done) {
-    post("/config", { host: host, port: port }, done)
+    return post("/config", { host: host, port: port }, done)
   }
 
   // `done(ok)`, if given, runs when the bridge answers. post() returns the

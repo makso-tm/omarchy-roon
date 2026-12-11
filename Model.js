@@ -93,6 +93,18 @@ function needsFollow(zoneId, acked, pending, inFlight) {
   return pending ? zoneId !== pending : zoneId !== acked
 }
 
+// What a connection choice ("auto" or "manual") does (#28): while a save is
+// out, the newest choice waits and is decided again when the save answers, so
+// the last choice wins. Otherwise it is sent, unless it is the automatic
+// search the bridge already uses. `savedMode` is the mode of the last save
+// the bridge confirmed but has not reported yet ("" when none), which counts
+// over the bridge's possibly older `bridgeMode`.
+function connectionAction(choice, bridgeMode, savedMode, inFlight) {
+  if (inFlight) return "queue"
+  var current = savedMode || bridgeMode
+  return choice === "auto" && current === "auto" ? "skip" : "send"
+}
+
 function nextLoop(loop) {
   return loop === "disabled" ? "loop" : loop === "loop" ? "loop_one" : "disabled"
 }
