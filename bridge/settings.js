@@ -21,9 +21,11 @@ function validPort(p) { return Number.isInteger(p) && p >= 1 && p <= 65535; }
 function loadSettings(file, env = process.env, log = console.error) {
   try {
     const saved = JSON.parse(fs.readFileSync(file, "utf8"));
-    const host = typeof saved.host === "string" ? saved.host.trim() : "";
+    // Only a saved string counts: "" is a saved choice to search the network,
+    // a missing or mistyped host is a broken file, which falls through to env.
+    const host = saved && typeof saved.host === "string" ? saved.host.trim() : null;
     const port = saved.port === undefined ? DEFAULT_ROON_PORT : saved.port;
-    if (validHost(host) && validPort(port)) return { host, port, source: "settings" };
+    if (host !== null && validHost(host) && validPort(port)) return { host, port, source: "settings" };
     log(`ignoring invalid ${file}`);
   } catch (e) {
     if (e.code !== "ENOENT") log(`ignoring unreadable ${file}`);

@@ -46,3 +46,15 @@ test("malformed names are still refused", () => {
     assert.deepEqual(S.loadSettings(s.file, { ROON_HOST: "core.example.com.." }, quiet), { host: "", port: 9330, source: "default" })
   } finally { s.cleanup() }
 })
+
+test("a settings.json without a usable host falls back to ROON_HOST", () => {
+  const env = { ROON_HOST: "core.example.com", ROON_PORT: "9100" }
+  for (const text of ['{"port": 9330}', '{"host": 5, "port": 9330}', '{"host": null}', "null", "[]"]) {
+    const s = scratch()
+    try {
+      fs.mkdirSync(path.dirname(s.file), { recursive: true })
+      fs.writeFileSync(s.file, text)
+      assert.deepEqual(S.loadSettings(s.file, env, quiet), { host: "core.example.com", port: 9100, source: "env" }, text)
+    } finally { s.cleanup() }
+  }
+})
