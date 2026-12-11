@@ -220,12 +220,14 @@ BarWidget {
   // ------------------------------------------------------------ commands --
 
   // Saves where the bridge finds the Roon Core: "" searches the network.
-  // `done(ok)`, if given, runs when the bridge answers.
+  // `done(ok)`, if given, runs when the bridge answers. post() returns the
+  // request, so a caller can abort one that gets no answer.
   function configure(host, port, done) {
     post("/config", { host: host, port: port }, done)
   }
 
-  // `done(ok)`, if given, runs when the bridge answers.
+  // `done(ok)`, if given, runs when the bridge answers. post() returns the
+  // request, so a caller can abort one that gets no answer.
   function command(payload, done) { post("/command", payload, done) }
 
   // Library browsing; `done(ok, result)` gets the bridge's parsed reply.
@@ -257,6 +259,7 @@ BarWidget {
     xhr.open("POST", root.bridge + path)
     xhr.setRequestHeader("Content-Type", "application/json")
     xhr.send(JSON.stringify(payload))
+    return xhr
   }
 
   Timer { id: errorTimer; interval: 4000; onTriggered: root.lastError = "" }
