@@ -28,6 +28,22 @@ if [[ ${1:-} == --refresh-deps || "$(cat "$BRIDGE_DIR/node_modules/.pinned" 2>/d
   "$BRIDGE_DIR/fetch-deps.sh"
 fi
 
+# The user manager's configuration root: its XDG_CONFIG_HOME, else ~/.config.
+# show-environment quotes a value with spaces or other special characters for
+# the shell ("..." with \ escapes, or $'...' when it holds control characters),
+# so the quoting is undone here.
+manager_config_home() {
+  local v
+  v=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^XDG_CONFIG_HOME=//p' | head -n 1) || true
+  if [[ $v == \"*\" ]]; then
+    v=$(sed 's/\\\(.\)/\1/g' <<<"${v:1:${#v}-2}")
+  elif [[ $v == \$\'*\' ]]; then
+    v=$(printf '%b' "${v:2:${#v}-3}")
+  fi
+  [[ $v == /* ]] || v=$HOME/.config
+  printf '%s\n' "$v"
+}
+
 if [[ ! -f $CONFIG_DIR/env ]]; then
   mkdir -p "$CONFIG_DIR"
   cp "$BRIDGE_DIR/env.example" "$CONFIG_DIR/env"
@@ -37,8 +53,7 @@ fi
 # Older units took XDG_CONFIG_HOME from the user manager, so the address saved
 # from the widget may sit under that root. Bring it along once, never over a
 # settings.json already here.
-manager_root=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^XDG_CONFIG_HOME=//p')
-manager_root=${manager_root:-$HOME/.config}
+manager_root=$(manager_config_home)
 if [[ $manager_root != "$CONFIG_ROOT" && -f $manager_root/roon-bridge/settings.json && ! -e $CONFIG_DIR/settings.json ]]; then
   install -m 600 "$manager_root/roon-bridge/settings.json" "$CONFIG_DIR/settings.json"
   echo "copied the saved Roon Core address from $manager_root/roon-bridge"

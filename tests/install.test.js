@@ -23,9 +23,12 @@ function install({ configHome, managerRoot, before }) {
   for (const cmd of ["git", "curl", "openssl", "tar"]) {
     fs.writeFileSync(path.join(stubs, cmd), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
   }
-  const managerEnv = managerRoot ? `XDG_CONFIG_HOME=${path.join(root, managerRoot)}\n` : ""
+  // Quoted for the shell the way systemd does when the value needs it.
+  const showEnv = p => /^[A-Za-z0-9_\/.+,:=@%-]*$/.test(p) ? p : `"${p.replace(/[\\"`$]/g, c => "\\" + c)}"`
+  const managerEnv = managerRoot ? `LANG=C\nXDG_CONFIG_HOME=${showEnv(path.join(root, managerRoot))}\nXDG_DATA_DIRS=/usr/share\n` : "LANG=C\n"
+  fs.writeFileSync(path.join(stubs, "show-environment"), managerEnv)
   fs.writeFileSync(path.join(stubs, "systemctl"),
-    `#!/bin/sh\n[ "$2" = show-environment ] && printf '%s' '${managerEnv}'\nexit 0\n`, { mode: 0o755 })
+    `#!/bin/sh\n[ "$2" = show-environment ] && cat "$(dirname "$0")/show-environment"\nexit 0\n`, { mode: 0o755 })
   for (const file of ["install.sh", "env.example", "fetch-deps.sh"]) {
     fs.copyFileSync(path.join(BRIDGE, file), path.join(bridge, file))
   }
@@ -87,6 +90,14 @@ test("an upgrade brings the saved address from the manager's root along", () => 
     const file = path.join(r.configRoot, "roon-bridge", "settings.json")
     assert.equal(fs.readFileSync(file, "utf8"), saved)
     assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+  } finally { r.cleanup() }
+})
+
+test("a quoted manager root with a space and a $ is read correctly", () => {
+  const r = install({ configHome: "custom", managerRoot: "man ager$x",
+                      before: root => writeSettings(path.join(root, "man ager$x"), saved) })
+  try {
+    assert.equal(fs.readFileSync(path.join(r.configRoot, "roon-bridge", "settings.json"), "utf8"), saved)
   } finally { r.cleanup() }
 })
 
