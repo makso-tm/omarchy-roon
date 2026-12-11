@@ -12,6 +12,7 @@ manager_config_home() {
   local v
   v=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^XDG_CONFIG_HOME=//p' | head -n 1) || true
   if [[ $v == \"*\" ]]; then
+    # shellcheck disable=SC2001  # a backreference is needed to unescape
     v=$(sed 's/\\\(.\)/\1/g' <<<"${v:1:${#v}-2}")
   elif [[ $v == \$\'*\' ]]; then
     v=$(printf '%b' "${v:2:${#v}-3}")
