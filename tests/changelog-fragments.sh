@@ -8,6 +8,9 @@ dir=${1:-changelog.d}
 bad=0
 problem() { printf 'FAIL: %s\n' "$1" >&2; bad=1; }
 
+# A missing directory (or a plain file in its place) is an error, not an empty set.
+[ -d "$dir" ] || { problem "$dir: not a directory"; exit 1; }
+
 for f in "$dir"/*; do
   [ -e "$f" ] || continue
   name=${f##*/}

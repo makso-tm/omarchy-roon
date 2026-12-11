@@ -50,6 +50,22 @@ test("CRLF line endings are accepted like LF", () => {
   fails({ "12-fix.md": "### Fixed\r\n- A thing works (#13).\r\n" }, /does not cite issue #12/)
 })
 
+test("a missing directory or a plain file fails", () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "changelog-"))
+  try {
+    const file = path.join(base, "file")
+    fs.writeFileSync(file, "")
+    for (const target of [path.join(base, "missing"), file]) {
+      const r = spawnSync("bash", [script, target], { encoding: "utf8" })
+      assert.equal(r.status, 1)
+      assert.doesNotMatch(r.stdout, /ok/)
+      assert.match(r.stderr, /not a directory/)
+    }
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
 test("an entry must cite the issue in its file name", () => {
   fails({ "12-fix.md": "### Fixed\n- A thing works (#13).\n" }, /does not cite issue #12/)
   fails({ "12-fix.md": "### Fixed\n- A thing works (#120).\n" }, /does not cite issue #12/)
