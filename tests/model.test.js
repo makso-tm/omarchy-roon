@@ -183,3 +183,10 @@ test("the longest valid host name survives the widget's clamp (#26)", () => {
   assert.equal(M.parseAddress(name).host, name)
   assert.equal(M.clampText(name, M.MAX_HOST), name)
 })
+
+test("needsFollow sends one request at a time (#25)", () => {
+  assert.equal(M.needsFollow("b", "", "a", true), false)    // a is out: b waits for its answer
+  assert.equal(M.needsFollow("b", "a", "", false), true)    // a confirmed: b goes out next
+  assert.equal(M.needsFollow("a", "a", "", false), false)   // back on a before the answer: nothing to send
+  assert.equal(M.needsFollow("b", "", "", false), true)     // a failed while b was selected: b right away
+})

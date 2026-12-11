@@ -84,10 +84,12 @@ function groupCandidates(zones, zone) {
 
 // Whether the widget must tell the bridge to follow `zoneId` (#25). `acked` is
 // the zone the bridge confirmed (cleared whenever a new request goes out),
-// `pending` one whose request is still out (or waiting to be retried). While a
-// request is out, only a different selection sends another.
-function needsFollow(zoneId, acked, pending) {
-  if (!zoneId) return false
+// `pending` one whose request is out or waiting to be retried, `inFlight`
+// whether a request is out. Requests go one at a time: while one is out,
+// nothing is sent (its answer checks the selection again); while a retry
+// waits, only a different selection sends another.
+function needsFollow(zoneId, acked, pending, inFlight) {
+  if (!zoneId || inFlight) return false
   return pending ? zoneId !== pending : zoneId !== acked
 }
 

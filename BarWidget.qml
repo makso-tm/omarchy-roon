@@ -104,27 +104,42 @@ BarWidget {
   // Tells the bridge which zone this widget shows, so its MPRIS player (and
   // with it the media keys) follows. Sent when the zone changes, and again
   // after the bridge reconnects; a failed request is retried until the bridge
-  // confirms it (#25).
+  // confirms it (#25). Only one request is out at a time, so the bridge cannot
+  // apply them out of order; the answer sends the latest selection if it moved.
   property string followedZoneId: ""   // confirmed by the bridge
   property string followPending: ""    // sent, or waiting to be retried
-  property int followSeq: 0            // bumped to drop answers to older requests
+  property bool followInFlight: false  // a request is out
+  property int followSeq: 0            // bumped on reconnect to drop the answer in flight
+  property var followXhr: null
   onZoneChanged: syncFollow()
 
   function syncFollow() {
-    if (!bridgeUp || !zone || !Model.needsFollow(zone.id, followedZoneId, followPending)) return
+    if (!bridgeUp || !zone || !Model.needsFollow(zone.id, followedZoneId, followPending, followInFlight)) return
     var id = zone.id
-    var seq = ++followSeq
+    var seq = followSeq
     followPending = id
+    followInFlight = true
     // Until this request is confirmed, which zone the bridge follows is unknown:
     // an earlier request may have reached it even if its answer got lost.
     followedZoneId = ""
     followRetry.stop()
-    post("/command", { op: "follow", zone: id }, function(ok) {
-      if (seq !== root.followSeq) return   // a newer selection or a reconnect took over
+    followWatchdog.restart()
+    followXhr = post("/command", { op: "follow", zone: id }, function(ok) {
+      root.followInFlight = false
+      root.followXhr = null
+      followWatchdog.stop()
+      if (seq !== root.followSeq) {         // a reconnect took over: start afresh
+        root.syncFollow()
+        return
+      }
       if (ok) {
         root.followPending = ""
         root.followedZoneId = id
         followRetry.interval = 2000
+        root.syncFollow()                   // the selection may have moved meanwhile
+      } else if (root.zone && root.zone.id !== id) {
+        root.followPending = ""             // a newer selection: send it right away
+        root.syncFollow()
       } else {
         followRetry.start()
       }
@@ -149,6 +164,14 @@ BarWidget {
       interval = Math.min(interval * 2, 30000)
       if (id !== "") root.syncFollow()
     }
+  }
+
+  // A request that gets no answer is aborted, which counts as a failure, so a
+  // stuck one cannot hold back the next.
+  Timer {
+    id: followWatchdog
+    interval: 10000
+    onTriggered: if (root.followXhr) root.followXhr.abort()
   }
 
   function handleLine(line) {
@@ -219,6 +242,7 @@ BarWidget {
     xhr.open("POST", root.bridge + "/browse")
     xhr.setRequestHeader("Content-Type", "application/json")
     xhr.send(JSON.stringify(payload))
+    return xhr
   }
 
   function post(path, payload, done) {
