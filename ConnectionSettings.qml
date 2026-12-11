@@ -21,12 +21,57 @@ Column {
 
   function t(key) { return strings ? strings.t(key) : key }
 
+  // Saves go to the bridge one at a time; a choice made while one is out
+  // waits in `queued` (the newest replaces an older one) and is decided again
+  // when the save answers, so the user's last choice wins (#28).
+  property var saving: null
+  property var queued: null
+  // The mode of the last confirmed save until the bridge reports a change.
+  property string savedMode: ""
+
+  Connections {
+    target: settings.owner
+    function onModeChanged() { settings.savedMode = "" }
+  }
+
+  // A save the bridge never answers is given up, so later choices still go out.
+  Timer {
+    id: saveWatchdog
+    interval: 10000
+    onTriggered: if (settings.saving && settings.saving.xhr) settings.saving.xhr.abort()
+  }
+
+  function save(host, port, done) {
+    var choice = { host: host, port: port, done: done, xhr: null }
+    var action = Model.connectionAction(host ? "manual" : "auto", owner.mode, savedMode, saving !== null)
+    if (action === "queue") settings.queued = choice
+    else if (action === "send") send(choice)
+  }
+
+  function send(choice) {
+    settings.saving = choice
+    choice.xhr = owner.configure(choice.host, choice.port, function(ok) {
+      saveWatchdog.stop()
+      settings.saving = null
+      if (ok) settings.savedMode = choice.host ? "manual" : "auto"
+      if (choice.done) choice.done(ok)
+      var next = settings.queued
+      settings.queued = null
+      if (next) settings.save(next.host, next.port, next.done)
+    })
+    if (settings.saving === choice) saveWatchdog.restart()
+  }
+
   function apply() {
     var address = Model.parseAddress(field.text, 9330)
     if (!address) { settings.error = t("conn.invalid"); return }
     settings.error = ""
-    owner.configure(address.host, address.port)
-    settings.editing = false
+    // Keep the field open with what was typed until the bridge has saved it:
+    // after a failure (shown by the widget) the user can simply try again (#28).
+    // A newer choice waiting behind it decides for itself.
+    save(address.host, address.port, function(ok) {
+      if (ok && !settings.queued) settings.editing = false
+    })
   }
 
   component Label: Text {
@@ -71,7 +116,7 @@ Column {
       onClicked: {
         settings.editing = false
         settings.error = ""
-        if (settings.owner.mode !== "auto") settings.owner.configure("", 9330)
+        settings.save("", 9330)
       }
     }
     Button {

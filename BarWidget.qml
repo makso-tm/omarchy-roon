@@ -103,14 +103,75 @@ BarWidget {
 
   // Tells the bridge which zone this widget shows, so its MPRIS player (and
   // with it the media keys) follows. Sent when the zone changes, and again
-  // after the bridge reconnects.
-  property string followedZoneId: ""
+  // after the bridge reconnects; a failed request is retried until the bridge
+  // confirms it (#25). Only one request is out at a time, so the bridge cannot
+  // apply them out of order; the answer sends the latest selection if it moved.
+  property string followedZoneId: ""   // confirmed by the bridge
+  property string followPending: ""    // sent, or waiting to be retried
+  property bool followInFlight: false  // a request is out
+  property int followSeq: 0            // bumped on reconnect to drop the answer in flight
+  property var followXhr: null
   onZoneChanged: syncFollow()
 
   function syncFollow() {
-    if (!bridgeUp || !zone || zone.id === followedZoneId) return
-    followedZoneId = zone.id
-    post("/command", { op: "follow", zone: zone.id })
+    if (!bridgeUp || !zone || !Model.needsFollow(zone.id, followedZoneId, followPending, followInFlight)) return
+    var id = zone.id
+    var seq = followSeq
+    followPending = id
+    followInFlight = true
+    // Until this request is confirmed, which zone the bridge follows is unknown:
+    // an earlier request may have reached it even if its answer got lost.
+    followedZoneId = ""
+    followRetry.stop()
+    followWatchdog.restart()
+    followXhr = post("/command", { op: "follow", zone: id }, function(ok) {
+      root.followInFlight = false
+      root.followXhr = null
+      followWatchdog.stop()
+      if (seq !== root.followSeq) {         // a reconnect took over: start afresh
+        root.syncFollow()
+        return
+      }
+      if (ok) {
+        root.followPending = ""
+        root.followedZoneId = id
+        followRetry.interval = 2000
+        root.syncFollow()                   // the selection may have moved meanwhile
+      } else if (root.zone && root.zone.id !== id) {
+        root.followPending = ""             // a newer selection: send it right away
+        root.syncFollow()
+      } else {
+        followRetry.start()
+      }
+    })
+  }
+
+  function resetFollow() {
+    followSeq++
+    followRetry.stop()
+    followRetry.interval = 2000
+    followPending = ""
+    followedZoneId = ""
+  }
+
+  // Retries the pending follow, waiting longer each time, up to 30 s.
+  Timer {
+    id: followRetry
+    interval: 2000
+    onTriggered: {
+      var id = root.followPending
+      root.followPending = ""
+      interval = Math.min(interval * 2, 30000)
+      if (id !== "") root.syncFollow()
+    }
+  }
+
+  // A request that gets no answer is aborted, which counts as a failure, so a
+  // stuck one cannot hold back the next.
+  Timer {
+    id: followWatchdog
+    interval: 10000
+    onTriggered: if (root.followXhr) root.followXhr.abort()
   }
 
   function handleLine(line) {
@@ -120,10 +181,10 @@ BarWidget {
       root.bridgeUp = true
       root.connected = !!msg.connected
       root.paired = !!msg.paired
-      root.coreHost = Model.clampText(msg.host, 253)
+      root.coreHost = Model.clampText(msg.host, Model.MAX_HOST)
       root.coreName = Model.clampText(msg.core, 120)
       root.mode = msg.mode === "manual" ? "manual" : "auto"
-      root.configuredHost = Model.clampText(msg.configuredHost, 253)
+      root.configuredHost = Model.clampText(msg.configuredHost, Model.MAX_HOST)
       root.configuredPort = typeof msg.configuredPort === "number" ? msg.configuredPort : 9330
       root.seekByZone = ({})
       root.zones = msg.zones
@@ -141,7 +202,7 @@ BarWidget {
     running: true
     stdout: SplitParser { onRead: function(data) { root.handleLine(data) } }
     onExited: function() {
-      root.followedZoneId = ""
+      root.resetFollow()
       root.bridgeUp = false
       root.connected = false
       root.paired = false
@@ -159,11 +220,14 @@ BarWidget {
   // ------------------------------------------------------------ commands --
 
   // Saves where the bridge finds the Roon Core: "" searches the network.
-  function configure(host, port) {
-    post("/config", { host: host, port: port })
+  // `done(ok)`, if given, runs when the bridge answers. post() returns the
+  // request, so a caller can abort one that gets no answer.
+  function configure(host, port, done) {
+    return post("/config", { host: host, port: port }, done)
   }
 
-  // `done(ok)`, if given, runs when the bridge answers.
+  // `done(ok)`, if given, runs when the bridge answers. post() returns the
+  // request, so a caller can abort one that gets no answer.
   function command(payload, done) { post("/command", payload, done) }
 
   // Library browsing; `done(ok, result)` gets the bridge's parsed reply.
@@ -180,6 +244,7 @@ BarWidget {
     xhr.open("POST", root.bridge + "/browse")
     xhr.setRequestHeader("Content-Type", "application/json")
     xhr.send(JSON.stringify(payload))
+    return xhr
   }
 
   function post(path, payload, done) {
@@ -194,6 +259,7 @@ BarWidget {
     xhr.open("POST", root.bridge + path)
     xhr.setRequestHeader("Content-Type", "application/json")
     xhr.send(JSON.stringify(payload))
+    return xhr
   }
 
   Timer { id: errorTimer; interval: 4000; onTriggered: root.lastError = "" }

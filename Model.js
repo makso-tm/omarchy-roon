@@ -82,12 +82,40 @@ function groupCandidates(zones, zone) {
   return out
 }
 
+// Whether the widget must tell the bridge to follow `zoneId` (#25). `acked` is
+// the zone the bridge confirmed (cleared whenever a new request goes out),
+// `pending` one whose request is out or waiting to be retried, `inFlight`
+// whether a request is out. Requests go one at a time: while one is out,
+// nothing is sent (its answer checks the selection again); while a retry
+// waits, only a different selection sends another.
+function needsFollow(zoneId, acked, pending, inFlight) {
+  if (!zoneId || inFlight) return false
+  return pending ? zoneId !== pending : zoneId !== acked
+}
+
+// What a connection choice ("auto" or "manual") does (#28): while a save is
+// out, the newest choice waits and is decided again when the save answers, so
+// the last choice wins. Otherwise it is sent, unless it is the automatic
+// search the bridge already uses. `savedMode` is the mode of the last save
+// the bridge confirmed but has not reported yet ("" when none), which counts
+// over the bridge's possibly older `bridgeMode`.
+function connectionAction(choice, bridgeMode, savedMode, inFlight) {
+  if (inFlight) return "queue"
+  var current = savedMode || bridgeMode
+  return choice === "auto" && current === "auto" ? "skip" : "send"
+}
+
 function nextLoop(loop) {
   return loop === "disabled" ? "loop" : loop === "loop" ? "loop_one" : "disabled"
 }
 
-// Host names and IPv4 addresses, as the bridge accepts them.
-var HOST_RE = /^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/
+// Host names and IPv4 addresses, as the bridge accepts them (bridge/settings.js),
+// including a fully qualified name with one trailing dot.
+var HOST_RE = /^(?=.{1,253}\.?$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$/
+
+// The longest host HOST_RE accepts: 253 characters and a trailing dot. Host
+// names from the bridge are clamped to this, so a valid one stays whole.
+var MAX_HOST = 254
 
 // "host" or "host:port" typed by the user -> { host, port }, or null.
 function parseAddress(text, defaultPort) {
