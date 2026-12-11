@@ -7,5 +7,7 @@
 - The bridge saves the widget's Core address in the configuration directory chosen
   at install time, next to its `env` file. Run `bridge/install.sh` again to apply;
   an address saved before is carried over (#27).
+- `bridge/install.sh` puts the service unit where the systemd user manager looks for
+  it, also when the installer runs with another `XDG_CONFIG_HOME` (#27).
 - When saving a fixed address fails, the address field stays open with what was
   typed, so it can be saved again (#28).

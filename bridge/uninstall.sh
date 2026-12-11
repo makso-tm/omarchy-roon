@@ -6,10 +6,24 @@ set -euo pipefail
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/roon-bridge"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/roon-bridge"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/roon-bridge"
-UNIT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/roon-bridge.service"
+
+# The user manager's configuration root, as in install.sh: the unit lives there.
+manager_config_home() {
+  local v
+  v=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^XDG_CONFIG_HOME=//p' | head -n 1) || true
+  if [[ $v == \"*\" ]]; then
+    v=$(sed 's/\\\(.\)/\1/g' <<<"${v:1:${#v}-2}")
+  elif [[ $v == \$\'*\' ]]; then
+    v=$(printf '%b' "${v:2:${#v}-3}")
+  fi
+  [[ $v == /* ]] || v=$HOME/.config
+  printf '%s\n' "$v"
+}
 
 systemctl --user disable --now roon-bridge.service 2>/dev/null || true
-rm -f "$UNIT"
+# Also the copy an older installer may have left under this root.
+rm -f "$(manager_config_home)/systemd/user/roon-bridge.service" \
+      "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/roon-bridge.service"
 systemctl --user daemon-reload
 echo "removed the roon-bridge service"
 
