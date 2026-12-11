@@ -4,8 +4,9 @@
 # the dependencies again when their pinned versions changed (or always with
 # --refresh-deps). Touches only:
 #   ~/.config/roon-bridge/env            (created from env.example if missing)
-#   ~/.config/systemd/user/roon-bridge.service  (under the user manager's
-#                                               XDG_CONFIG_HOME, if it has one)
+#   ~/.config/systemd/user/roon-bridge.service  (the user configuration
+#                                               directory in the user manager's
+#                                               unit search path)
 # It does not change the bar or any other configuration.
 set -euo pipefail
 
@@ -45,11 +46,61 @@ manager_config_home() {
   printf '%s\n' "$v"
 }
 
-# The unit goes where the user manager looks for it, which follows the
-# manager's root, not the installer's.
+# The directories the running user manager loads units from, one per line.
+# systemctl prints them space-separated and quotes one that needs it the way
+# show-environment does, so they are split by a shell-like reader.
+manager_unit_path() {
+  systemctl --user show -p UnitPath --value 2>/dev/null | node -e '
+    const s = require("fs").readFileSync(0, "utf8").trim()
+    const out = []
+    let cur = null, i = 0
+    while (i < s.length) {
+      const c = s[i++]
+      if (/\s/.test(c)) { if (cur !== null) out.push(cur); cur = null; continue }
+      cur = cur || ""
+      if (c === "\\") cur += s[i++] || ""
+      else if (c === "\x27") { const j = s.indexOf("\x27", i); cur += s.slice(i, j < 0 ? s.length : j); i = j < 0 ? s.length : j + 1 }
+      else if (c === "\"") { while (i < s.length && s[i] !== "\"") cur += s[i] === "\\" ? s[++i] : s[i], i++; i++ }
+      else cur += c
+    }
+    if (cur !== null) out.push(cur)
+    for (const p of out) if (p.startsWith("/")) console.log(p)
+  ' || true
+}
+
+# The unit goes where the user manager looks for it: its user configuration
+# directory, as its unit search path lists it. That follows the manager's own
+# XDG_CONFIG_HOME, which is not always the one show-environment reports, so the
+# likely roots are only candidates and must appear in the search path. With no
+# match, the first user directory ending in systemd/user outside the system
+# trees is taken. Nothing is written when there is none.
 manager_root=$(manager_config_home)
-UNIT="$manager_root/systemd/user/roon-bridge.service"
-OLD_UNIT="$CONFIG_ROOT/systemd/user/roon-bridge.service"
+UNIT_PATHS=$(manager_unit_path)
+unit_dir() {
+  local p c
+  for c in "$manager_root" "$CONFIG_ROOT" "$HOME/.config"; do
+    if grep -qxF "$c/systemd/user" <<<"$UNIT_PATHS"; then printf '%s\n' "$c/systemd/user"; return; fi
+  done
+  while IFS= read -r p; do
+    case $p in
+      /etc/*|/usr/*|/lib/*|/run/*) ;;
+      */systemd/user) printf '%s\n' "$p"; return ;;
+    esac
+  done <<<"$UNIT_PATHS"
+}
+unit_dir=$(unit_dir)
+if [[ -z $unit_dir ]]; then
+  echo "found no user unit directory in the user manager's search path;" >&2
+  echo "check: systemctl --user show -p UnitPath" >&2
+  exit 1
+fi
+UNIT="$unit_dir/roon-bridge.service"
+# Copies an older installer may have written under another root.
+OLD_UNITS=()
+for c in "$CONFIG_ROOT" "$manager_root" "$HOME/.config"; do
+  old="$c/systemd/user/roon-bridge.service"
+  if [[ $old != "$UNIT" && -f $old && " ${OLD_UNITS[*]} " != *" $old "* ]]; then OLD_UNITS+=("$old"); fi
+done
 
 if [[ ! -f $CONFIG_DIR/env ]]; then
   mkdir -p "$CONFIG_DIR"
@@ -59,10 +110,16 @@ fi
 
 # Older units took XDG_CONFIG_HOME from the user manager, so the address saved
 # from the widget may sit under that root. Bring it along once, never over a
-# settings.json already here.
-if [[ $manager_root != "$CONFIG_ROOT" && -f $manager_root/roon-bridge/settings.json && ! -e $CONFIG_DIR/settings.json ]]; then
-  install -m 600 "$manager_root/roon-bridge/settings.json" "$CONFIG_DIR/settings.json"
-  echo "copied the saved Roon Core address from $manager_root/roon-bridge"
+# settings.json already here. The old copy is then renamed to settings.json.migrated, so it is not brought
+# along again (after `uninstall.sh --purge`, for one); the bridge no longer
+# reads it either way.
+old_settings="$manager_root/roon-bridge/settings.json"
+if [[ $manager_root != "$CONFIG_ROOT" && -f $old_settings ]]; then
+  if [[ ! -e $CONFIG_DIR/settings.json ]]; then
+    install -m 600 "$old_settings" "$CONFIG_DIR/settings.json"
+    echo "copied the saved Roon Core address from $manager_root/roon-bridge"
+  fi
+  mv -f "$old_settings" "$old_settings.migrated"
 fi
 
 # Quotes one value for a systemd unit line: backslashes and quotes are
@@ -79,12 +136,6 @@ unit_quote() {
 
 mkdir -p "$(dirname "$UNIT")"
 rm -f "$UNIT"
-# An older installer wrote the unit under its own root, where the manager may
-# never have seen it; drop that copy so only the current one is left.
-if [[ $OLD_UNIT != "$UNIT" && -f $OLD_UNIT ]]; then
-  rm -f "$OLD_UNIT"
-  echo "removed the old unit $OLD_UNIT"
-fi
 cat > "$UNIT" <<UNIT
 [Unit]
 Description=Roon bridge for the Omarchy shell
@@ -103,7 +154,19 @@ WantedBy=default.target
 UNIT
 echo "wrote $UNIT"
 
+# An older copy elsewhere goes only once the new one is in place, and the
+# user manager must then find the unit.
 systemctl --user daemon-reload
+for old in "${OLD_UNITS[@]}"; do
+  rm -f "$old" "$(dirname "$old")/default.target.wants/roon-bridge.service"
+  echo "removed the old unit $old"
+done
+(( ${#OLD_UNITS[@]} == 0 )) || systemctl --user daemon-reload
+if ! fragment=$(systemctl --user cat roon-bridge.service 2>/dev/null | head -n 1) || [[ -z $fragment ]]; then
+  echo "the user manager does not find roon-bridge.service in $unit_dir" >&2
+  exit 1
+fi
+[[ $fragment == "# $UNIT" ]] || echo "note: the user manager loads ${fragment#\# }" >&2
 systemctl --user enable roon-bridge.service >/dev/null
 
 systemctl --user restart roon-bridge.service

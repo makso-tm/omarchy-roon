@@ -21,10 +21,14 @@ manager_config_home() {
   printf '%s\n' "$v"
 }
 
+# The unit file the user manager loaded, wherever install.sh put it.
+fragment=$(systemctl --user show -p FragmentPath --value roon-bridge.service 2>/dev/null) || true
 systemctl --user disable --now roon-bridge.service 2>/dev/null || true
-# Also the copy an older installer may have left under this root.
+# Also the copies an older installer may have left under another root.
+if [[ $fragment == */roon-bridge.service ]]; then rm -f "$fragment"; fi
 rm -f "$(manager_config_home)/systemd/user/roon-bridge.service" \
-      "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/roon-bridge.service"
+      "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/roon-bridge.service" \
+      "$HOME/.config/systemd/user/roon-bridge.service"
 systemctl --user daemon-reload
 echo "removed the roon-bridge service"
 
