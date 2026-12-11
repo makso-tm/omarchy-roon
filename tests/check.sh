@@ -56,6 +56,9 @@ for (const f of files) {
 process.exit(ok ? 0 : 1)
 JS
 
+step "changelog fragments"
+tests/changelog-fragments.sh changelog.d || fail "changelog fragments"
+
 step "manifest version is in the CHANGELOG"
 version=$(node -p 'require("./manifest.json").version')
 if grep -q "^## \[$version\] - [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}$" CHANGELOG.md; then
