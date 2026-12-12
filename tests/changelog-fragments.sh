@@ -11,6 +11,8 @@ problem() { printf 'FAIL: %s\n' "$1" >&2; bad=1; }
 # A missing directory (or a plain file in its place) is an error, not an empty set.
 [ -d "$dir" ] || { problem "$dir: not a directory"; exit 1; }
 
+# Dot-files are checked too: a hidden fragment must not slip past the name rule.
+shopt -s dotglob
 for f in "$dir"/*; do
   [ -e "$f" ] || continue
   name=${f##*/}
@@ -33,16 +35,21 @@ for f in "$dir"/*; do
       if (open && ref == 1) print "line " start ": the entry does not cite issue #" issue ", the number in the file name"
       open = 0
     }
+    # A heading with no entry under it would leave an empty section in the release notes.
+    function done_section() {
+      if (heading && !count) print "line " heading ": the ### heading has no entry under it"
+      heading = 0
+    }
     # Fragments saved with CRLF line endings are valid: drop the trailing \r.
     { sub(/\r$/, "") }
-    /^### (Added|Changed|Fixed|Removed|Security|Breaking)$/ { done_entry(); section = 1; next }
+    /^### (Added|Changed|Fixed|Removed|Security|Breaking)$/ { done_entry(); done_section(); section = 1; heading = NR; count = 0; next }
     /^- ./ { done_entry(); if (!section) print "line " NR ": entry before the first ### heading"
-             open = 1; start = NR; entries++; ref = refs($0); next }
+             open = 1; start = NR; entries++; count++; ref = refs($0); next }
     /^  ./ { if (!open) print "line " NR ": indented line outside an entry"
              ref = refs($0); next }
     /^$/   { next }
     { print "line " NR ": only ### headings (Added, Changed, Fixed, Removed, Security, Breaking) and - entries" }
-    END { done_entry(); if (!section) print "no ### heading"; if (!entries) print "no entry" }
+    END { done_entry(); done_section(); if (!section) print "no ### heading"; if (!entries) print "no entry" }
   ' "$f")
   [ -z "$problems" ] || problem "$f: ${problems//$'\n'/; }"
 done
