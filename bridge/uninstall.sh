@@ -46,6 +46,16 @@ systemctl --user daemon-reload
 echo "removed the roon-bridge service"
 
 if [[ ${1:-} == --purge ]]; then
+  # The settings.json copies install.sh set aside under another root, as it
+  # recorded them. Only such a file is removed, then its directory if empty.
+  if [[ -f $CONFIG_DIR/migrated ]]; then
+    while IFS= read -r copy; do
+      [[ $copy == /*/roon-bridge/settings.json.migrated && -f $copy && ! -L $copy ]] || continue
+      rm -f -- "$copy"
+      rmdir -- "$(dirname "$copy")" 2>/dev/null || true
+      echo "removed $copy"
+    done < "$CONFIG_DIR/migrated"
+  fi
   rm -rf "$CONFIG_DIR" "$STATE_DIR" "$CACHE_DIR"
   echo "removed $CONFIG_DIR, $STATE_DIR and $CACHE_DIR"
 else

@@ -170,6 +170,42 @@ test("a migrated address is not brought back after uninstall --purge (#27)", () 
   } finally { r.cleanup() }
 })
 
+test("uninstall --purge removes the set-aside settings copy too (#34)", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager",
+                      before: root => writeSettings(path.join(root, "manager"), saved) })
+  try {
+    const oldDir = path.join(r.root, "manager", "roon-bridge")
+    const copy = path.join(oldDir, "settings.json.migrated")
+    assert.equal(fs.readFileSync(copy, "utf8"), saved)
+    assert.equal(fs.readFileSync(path.join(r.configRoot, "roon-bridge", "migrated"), "utf8"), copy + "\n")
+    r.run()
+    assert.equal(fs.readFileSync(path.join(r.configRoot, "roon-bridge", "migrated"), "utf8"), copy + "\n",
+                 "a second run records it once")
+    r.uninstall()
+    assert.ok(fs.existsSync(copy), "kept without --purge")
+    r.uninstall("--purge")
+    assert.ok(!fs.existsSync(copy))
+    assert.ok(!fs.existsSync(oldDir), "the emptied directory goes too")
+    assert.ok(!fs.existsSync(path.join(r.configRoot, "roon-bridge")))
+  } finally { r.cleanup() }
+})
+
+test("uninstall --purge removes only recorded settings copies (#34)", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager",
+                      before: root => writeSettings(path.join(root, "manager"), saved) })
+  try {
+    const other = path.join(r.root, "manager", "roon-bridge", "notes.txt")
+    const unrelated = path.join(r.root, "keep.json")
+    fs.writeFileSync(other, "mine")
+    fs.writeFileSync(unrelated, "{}")
+    fs.appendFileSync(path.join(r.configRoot, "roon-bridge", "migrated"), unrelated + "\n")
+    r.uninstall("--purge")
+    assert.ok(!fs.existsSync(path.join(r.root, "manager", "roon-bridge", "settings.json.migrated")))
+    assert.ok(fs.existsSync(other), "another file next to the copy stays")
+    assert.ok(fs.existsSync(unrelated), "a path that is no settings copy stays")
+  } finally { r.cleanup() }
+})
+
 test("the unit goes under the user manager's root, not the installer's (#27)", () => {
   const oldUnit = root => path.join(root, "custom", "systemd", "user", "roon-bridge.service")
   const r = install({ configHome: "custom", managerRoot: "manager", before: root => {
