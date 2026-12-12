@@ -245,3 +245,43 @@ test("uninstall.sh removes the unit the manager loaded", () => {
     assert.ok(!fs.existsSync(r.unitFile))
   } finally { r.cleanup() }
 })
+
+// #31: the same root written two ways, a unit the manager prefers, a foreign unit.
+test("the same root spelled with a trailing slash keeps the unit and the address (#31)", () => {
+  const r = install({ configHome: "custom/", managerRoot: "custom",
+                      before: root => writeSettings(path.join(root, "custom"), saved) })
+  try {
+    assert.equal(r.unitFile, unitIn(path.join(r.root, "custom")))
+    assert.ok(fs.existsSync(r.unitFile), "the unit just written stays")
+    const settings = path.join(r.root, "custom", "roon-bridge", "settings.json")
+    assert.equal(fs.readFileSync(settings, "utf8"), saved)
+    assert.ok(!fs.existsSync(settings + ".migrated"), "the active address is not set aside")
+    assert.equal(line(r.unit, "Environment"), `Environment="XDG_CONFIG_HOME=${path.join(r.root, "custom")}"`)
+  } finally { r.cleanup() }
+})
+
+test("a unit the manager prefers elsewhere stops the installer (#31)", () => {
+  const foreign = "[Unit]\nDescription=someone else's bridge\n"
+  const r = install({ managerRoot: "manager", fails: true,
+                      unitDirs: root => [path.join(root, "override", "systemd", "user"),
+                                         path.join(root, "manager", "systemd", "user")],
+                      before: root => {
+                        fs.mkdirSync(path.dirname(unitIn(path.join(root, "override"))), { recursive: true })
+                        fs.writeFileSync(unitIn(path.join(root, "override")), foreign)
+                      } })
+  try {
+    assert.equal(fs.readFileSync(unitIn(path.join(r.root, "override")), "utf8"), foreign)
+  } finally { r.cleanup() }
+})
+
+test("uninstall.sh keeps a unit of the same name it did not write (#31)", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager" })
+  try {
+    const foreign = unitIn(path.join(r.home, ".config"))
+    fs.mkdirSync(path.dirname(foreign), { recursive: true })
+    fs.writeFileSync(foreign, "[Unit]\nDescription=my own roon-bridge\n")
+    r.uninstall()
+    assert.ok(!fs.existsSync(r.unitFile), "the installer's unit goes")
+    assert.ok(fs.existsSync(foreign), "the user's own unit stays")
+  } finally { r.cleanup() }
+})
