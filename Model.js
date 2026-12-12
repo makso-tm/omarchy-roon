@@ -105,6 +105,17 @@ function connectionAction(choice, bridgeMode, savedMode, inFlight) {
   return choice === "auto" && current === "auto" ? "skip" : "send"
 }
 
+// The `savedMode` after a save of `choice` ends with HTTP `status` (#33).
+// Saved (200): the choice. Refused by the bridge (4xx): nothing changed, so
+// the previous value stays. No clear answer (lost, aborted, a server error):
+// "unknown", so the next choice is sent rather than skipped as already in
+// effect; it stays until the bridge reports a change or a later save answers.
+function savedModeAfter(previous, choice, status) {
+  if (status === 200) return choice
+  if (status >= 400 && status < 500) return previous
+  return "unknown"
+}
+
 function nextLoop(loop) {
   return loop === "disabled" ? "loop" : loop === "loop" ? "loop_one" : "disabled"
 }

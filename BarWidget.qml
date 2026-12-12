@@ -220,8 +220,9 @@ BarWidget {
   // ------------------------------------------------------------ commands --
 
   // Saves where the bridge finds the Roon Core: "" searches the network.
-  // `done(ok)`, if given, runs when the bridge answers. post() returns the
-  // request, so a caller can abort one that gets no answer.
+  // `done(ok, status)`, if given, runs when the request ends (status 0 when
+  // no answer came). post() returns the request, so a caller can abort one
+  // that gets no answer.
   function configure(host, port, done) {
     return post("/config", { host: host, port: port }, done)
   }
@@ -251,7 +252,7 @@ BarWidget {
     var xhr = new XMLHttpRequest()
     xhr.onreadystatechange = function() {
       if (xhr.readyState !== XMLHttpRequest.DONE) return
-      if (done) done(xhr.status === 200)
+      if (done) done(xhr.status === 200, xhr.status)
       if (xhr.status === 200) return
       root.lastError = strings.t("error.command").arg(Model.clampText(String(xhr.responseText || xhr.status || "?").trim(), 120))
       errorTimer.restart()
