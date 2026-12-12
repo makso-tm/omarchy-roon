@@ -4,6 +4,18 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.7.3] - 2026-12-12
+
+### Fixed
+- Running `bridge/install.sh` again no longer removes the service unit it has
+  just written, or sets the saved Core address aside, when the configuration
+  root is written two ways (for example with a trailing slash) (#31).
+- `bridge/install.sh` stops with an error, instead of restarting the old
+  service and reporting success, when the user manager loads another
+  `roon-bridge.service` than the one it wrote (#31).
+- `bridge/uninstall.sh` removes only service units the installer wrote; another
+  unit of the same name is kept (#31).
+
 ## [2.7.2] - 2026-12-12
 
 ### Fixed

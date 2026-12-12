@@ -21,14 +21,27 @@ manager_config_home() {
   printf '%s\n' "$v"
 }
 
+# Only a unit install.sh wrote is removed: it carries the installer's
+# description. Another file of the same name is the user's and stays.
+remove_unit() {
+  [[ $1 == */roon-bridge.service && -f $1 ]] || return 0
+  if grep -qx 'Description=Roon bridge for the Omarchy shell' "$1"; then
+    rm -f "$1" "$(dirname "$1")/default.target.wants/roon-bridge.service"
+  else
+    echo "kept $1: not written by install.sh" >&2
+  fi
+}
+
 # The unit file the user manager loaded, wherever install.sh put it.
 fragment=$(systemctl --user show -p FragmentPath --value roon-bridge.service 2>/dev/null) || true
 systemctl --user disable --now roon-bridge.service 2>/dev/null || true
 # Also the copies an older installer may have left under another root.
-if [[ $fragment == */roon-bridge.service ]]; then rm -f "$fragment"; fi
-rm -f "$(manager_config_home)/systemd/user/roon-bridge.service" \
-      "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/roon-bridge.service" \
-      "$HOME/.config/systemd/user/roon-bridge.service"
+remove_unit "$fragment"
+for unit in "$(manager_config_home)/systemd/user/roon-bridge.service" \
+            "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/roon-bridge.service" \
+            "$HOME/.config/systemd/user/roon-bridge.service"; do
+  remove_unit "$unit"
+done
 systemctl --user daemon-reload
 echo "removed the roon-bridge service"
 

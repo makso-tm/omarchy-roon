@@ -11,9 +11,12 @@
 set -euo pipefail
 
 BRIDGE_DIR="$(dirname "$(readlink -f "$0")")"
+# A directory in one spelling: symlinks resolved, no trailing or doubled
+# slashes, so the same root written two ways compares equal.
+canon() { realpath -m -- "$1"; }
 # The service gets this root too, so the bridge writes settings.json next to the
 # env file even when the user manager has another (or no) XDG_CONFIG_HOME.
-CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}"
+CONFIG_ROOT=$(canon "${XDG_CONFIG_HOME:-$HOME/.config}")
 CONFIG_DIR="$CONFIG_ROOT/roon-bridge"
 
 for cmd in node git curl openssl tar systemctl; do
@@ -43,7 +46,7 @@ manager_config_home() {
     v=$(printf '%b' "${v:2:${#v}-3}")
   fi
   [[ $v == /* ]] || v=$HOME/.config
-  printf '%s\n' "$v"
+  canon "$v"
 }
 
 # The directories the running user manager loads units from, one per line.
@@ -65,7 +68,7 @@ manager_unit_path() {
     }
     if (cur !== null) out.push(cur)
     for (const p of out) if (p.startsWith("/")) console.log(p)
-  ' || true
+  ' | while IFS= read -r p; do canon "$p"; done || true
 }
 
 # The unit goes where the user manager looks for it: its user configuration
@@ -78,7 +81,7 @@ manager_root=$(manager_config_home)
 UNIT_PATHS=$(manager_unit_path)
 unit_dir() {
   local p c
-  for c in "$manager_root" "$CONFIG_ROOT" "$HOME/.config"; do
+  for c in "$manager_root" "$CONFIG_ROOT" "$(canon "$HOME/.config")"; do
     if grep -qxF "$c/systemd/user" <<<"$UNIT_PATHS"; then printf '%s\n' "$c/systemd/user"; return; fi
   done
   while IFS= read -r p; do
@@ -97,9 +100,11 @@ fi
 UNIT="$unit_dir/roon-bridge.service"
 # Copies an older installer may have written under another root.
 OLD_UNITS=()
-for c in "$CONFIG_ROOT" "$manager_root" "$HOME/.config"; do
+# The same file reached another way (a symlinked root, say) is not one of them.
+for c in "$CONFIG_ROOT" "$manager_root" "$(canon "$HOME/.config")"; do
   old="$c/systemd/user/roon-bridge.service"
-  if [[ $old != "$UNIT" && -f $old && " ${OLD_UNITS[*]} " != *" $old "* ]]; then OLD_UNITS+=("$old"); fi
+  [[ -f $old && $old != "$UNIT" && ! $old -ef $UNIT ]] || continue
+  [[ " ${OLD_UNITS[*]} " != *" $old "* ]] && OLD_UNITS+=("$old")
 done
 
 if [[ ! -f $CONFIG_DIR/env ]]; then
@@ -114,7 +119,7 @@ fi
 # along again (after `uninstall.sh --purge`, for one); the bridge no longer
 # reads it either way.
 old_settings="$manager_root/roon-bridge/settings.json"
-if [[ $manager_root != "$CONFIG_ROOT" && -f $old_settings ]]; then
+if [[ $manager_root != "$CONFIG_ROOT" && ! $manager_root/roon-bridge -ef $CONFIG_DIR && -f $old_settings ]]; then
   if [[ ! -e $CONFIG_DIR/settings.json ]]; then
     install -m 600 "$old_settings" "$CONFIG_DIR/settings.json"
     echo "copied the saved Roon Core address from $manager_root/roon-bridge"
@@ -166,7 +171,14 @@ if ! fragment=$(systemctl --user cat roon-bridge.service 2>/dev/null | head -n 1
   echo "the user manager does not find roon-bridge.service in $unit_dir" >&2
   exit 1
 fi
-[[ $fragment == "# $UNIT" ]] || echo "note: the user manager loads ${fragment#\# }" >&2
+# Another unit of this name that the manager prefers would keep running the
+# old command: stop here rather than restart it and report success.
+loaded=${fragment#\# }
+if [[ $loaded != "$UNIT" && ! $loaded -ef $UNIT ]]; then
+  echo "the user manager loads $loaded instead of $UNIT;" >&2
+  echo "remove or rename that file, then run this installer again" >&2
+  exit 1
+fi
 systemctl --user enable roon-bridge.service >/dev/null
 
 systemctl --user restart roon-bridge.service
