@@ -1,0 +1,247 @@
+// Tests for bridge/install.sh and uninstall.sh: the systemd unit (#22, #27).
+// The installer runs in a scratch directory with stubs for git, curl, openssl,
+// tar and systemctl, so nothing is fetched and no service is touched.
+"use strict"
+const test = require("node:test")
+const assert = require("node:assert/strict")
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
+const { execFileSync } = require("node:child_process")
+
+const BRIDGE = path.join(__dirname, "..", "bridge")
+
+// managerRoot: the user manager's XDG_CONFIG_HOME, as `systemctl --user show-environment` gives it.
+// unitDirs(root, home): the user directories in the manager's unit search path
+//   (default: managerRoot's systemd/user, else ~/.config/systemd/user).
+// before(root, home): prepares files before the installer runs.
+// fails: the installer is expected to exit with an error.
+function install({ configHome, managerRoot, unitDirs, before, fails }) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "roon-install-"))
+  const nodeDir = path.join(root, "bin$x%y")          // a $ and a % in Node's path
+  const stubs = path.join(root, "stub")
+  const bridge = path.join(root, "br $d%p")            // and a space in the bridge's
+  for (const dir of [nodeDir, stubs, path.join(bridge, "node_modules")]) fs.mkdirSync(dir, { recursive: true })
+  fs.symlinkSync(process.execPath, path.join(nodeDir, "node"))
+  for (const cmd of ["git", "curl", "openssl", "tar"]) {
+    fs.writeFileSync(path.join(stubs, cmd), "#!/bin/sh\nexit 0\n", { mode: 0o755 })
+  }
+  const home = path.join(root, "home")
+  fs.mkdirSync(home)
+  // Quoted for the shell the way systemd does when the value needs it.
+  const showEnv = p => /^[A-Za-z0-9_\/.+,:=@%-]*$/.test(p) ? p : `"${p.replace(/[\\"`$]/g, c => "\\" + c)}"`
+  const managerEnv = managerRoot ? `LANG=C\nXDG_CONFIG_HOME=${showEnv(path.join(root, managerRoot))}\nXDG_DATA_DIRS=/usr/share\n` : "LANG=C\n"
+  fs.writeFileSync(path.join(stubs, "show-environment"), managerEnv)
+  // The manager's unit search path, as systemd builds it around the user directories.
+  const userDirs = unitDirs ? unitDirs(root, home)
+    : [path.join(managerRoot ? path.join(root, managerRoot) : path.join(home, ".config"), "systemd", "user")]
+  const unitPath = ["/run/user/0/systemd/transient", ...userDirs, "/etc/systemd/user", "/usr/lib/systemd/user"]
+  fs.writeFileSync(path.join(stubs, "unit-path"), unitPath.join("\n") + "\n")
+  // Like systemd, the stub finds the unit only in a directory of its search path:
+  // `cat` prints "# <file>" and the unit, `enable` fails when it is not there.
+  fs.writeFileSync(path.join(stubs, "systemctl"), `#!/bin/bash
+d=$(dirname "$0")
+find_unit() { while IFS= read -r p; do [ -f "$p/$1" ] && { echo "$p/$1"; return 0; }; done < "$d/unit-path"; return 1; }
+case "$2" in
+  show-environment) cat "$d/show-environment" ;;
+  show)
+    if [ "$4" = UnitPath ]; then
+      sep=; while IFS= read -r p; do q=$p
+        case $p in *[!A-Za-z0-9_/.+,:=@%-]*) q=\\"$(printf '%s' "$p" | sed 's/[\\\\"\`$]/\\\\&/g')\\" ;; esac
+        printf '%s%s' "$sep" "$q"; sep=' '; done < "$d/unit-path"; echo
+    elif [ "$4" = FragmentPath ]; then find_unit "$6" || echo
+    fi ;;
+  cat) f=$(find_unit "$3") || { echo "No files found for $3." >&2; exit 1; }; echo "# $f"; cat "$f" ;;
+  enable) find_unit "$3" >/dev/null || { echo "Unit file $3 does not exist." >&2; exit 1; } ;;
+esac
+exit 0
+`, { mode: 0o755 })
+  for (const file of ["install.sh", "uninstall.sh", "env.example", "fetch-deps.sh"]) {
+    fs.copyFileSync(path.join(BRIDGE, file), path.join(bridge, file))
+  }
+  // The pinned dependencies count as installed, so fetch-deps.sh does not run.
+  const pinned = execFileSync("sha256sum", [path.join(bridge, "fetch-deps.sh")]).toString().split(" ")[0]
+  fs.writeFileSync(path.join(bridge, "node_modules", ".pinned"), pinned)
+
+  const env = { PATH: `${nodeDir}:${stubs}:/usr/bin:/bin`, HOME: home }
+  if (before) before(root, home)
+  if (configHome) env.XDG_CONFIG_HOME = path.join(root, configHome)
+  const cleanup = () => fs.rmSync(root, { recursive: true, force: true })
+  const run = () => execFileSync("bash", [path.join(bridge, "install.sh")], { env, stdio: "pipe" })
+  if (fails) {
+    try { assert.throws(run) } catch (e) { cleanup(); throw e }
+    return { root, home, cleanup }
+  }
+  run()
+  const configRoot = configHome ? path.join(root, configHome) : path.join(home, ".config")
+  // The unit goes to the user directory in the manager's search path.
+  const unitFile = path.join(userDirs[0], "roon-bridge.service")
+  const unit = fs.readFileSync(unitFile, "utf8")
+  const uninstall = (...args) => execFileSync("bash", [path.join(bridge, "uninstall.sh"), ...args], { env, stdio: "pipe" })
+  return { root, home, nodeDir, bridge, configRoot, unitFile, unit, run, uninstall, cleanup }
+}
+
+const line = (unit, key) => unit.split("\n").find(l => l.startsWith(key + "="))
+
+test("ExecStart keeps a literal $ in Node's path and the bridge's (#22)", () => {
+  const r = install({ configHome: "custom config" })
+  try {
+    const exec = line(r.unit, "ExecStart")
+    // ":" turns off $ expansion; % is still a specifier and must be doubled.
+    const quote = p => `"${p.replace(/%/g, "%%")}"`
+    assert.equal(exec, `ExecStart=:${quote(path.join(r.nodeDir, "node"))} ${quote(path.join(r.bridge, "bridge.js"))}`)
+    assert.ok(!exec.includes("$$"))
+  } finally { r.cleanup() }
+})
+
+test("the service uses the installer's configuration root (#27)", () => {
+  const r = install({ configHome: "custom config" })
+  try {
+    assert.equal(line(r.unit, "Environment"), `Environment="XDG_CONFIG_HOME=${r.configRoot}"`)
+    assert.equal(line(r.unit, "EnvironmentFile"), `EnvironmentFile=${path.join(r.configRoot, "roon-bridge", "env")}`)
+    assert.ok(fs.existsSync(path.join(r.configRoot, "roon-bridge", "env")))
+  } finally { r.cleanup() }
+})
+
+test("without XDG_CONFIG_HOME the default root is used (#27)", () => {
+  const r = install({})
+  try {
+    assert.equal(line(r.unit, "Environment"), `Environment="XDG_CONFIG_HOME=${r.configRoot}"`)
+    assert.ok(r.configRoot.endsWith(path.join("home", ".config")))
+  } finally { r.cleanup() }
+})
+
+const saved = JSON.stringify({ host: "core.example.com", port: 9330 })
+function writeSettings(dir, text) {
+  fs.mkdirSync(path.join(dir, "roon-bridge"), { recursive: true })
+  fs.writeFileSync(path.join(dir, "roon-bridge", "settings.json"), text)
+}
+
+test("an upgrade brings the saved address from the manager's root along", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager",
+                      before: root => writeSettings(path.join(root, "manager"), saved) })
+  try {
+    const file = path.join(r.configRoot, "roon-bridge", "settings.json")
+    assert.equal(fs.readFileSync(file, "utf8"), saved)
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+  } finally { r.cleanup() }
+})
+
+test("a quoted manager root with a space and a $ is read correctly", () => {
+  const r = install({ configHome: "custom", managerRoot: "man ager$x",
+                      before: root => writeSettings(path.join(root, "man ager$x"), saved) })
+  try {
+    assert.equal(fs.readFileSync(path.join(r.configRoot, "roon-bridge", "settings.json"), "utf8"), saved)
+  } finally { r.cleanup() }
+})
+
+test("the manager's default root counts when it sets no XDG_CONFIG_HOME", () => {
+  const r = install({ configHome: "custom", before: (root, home) => writeSettings(path.join(home, ".config"), saved) })
+  try {
+    assert.equal(fs.readFileSync(path.join(r.configRoot, "roon-bridge", "settings.json"), "utf8"), saved)
+  } finally { r.cleanup() }
+})
+
+test("settings already under the install root are kept", () => {
+  const mine = JSON.stringify({ host: "", port: 9330 })
+  const r = install({ configHome: "custom", managerRoot: "manager", before: root => {
+    writeSettings(path.join(root, "manager"), saved)
+    writeSettings(path.join(root, "custom"), mine)
+  } })
+  try {
+    assert.equal(fs.readFileSync(path.join(r.configRoot, "roon-bridge", "settings.json"), "utf8"), mine)
+    assert.ok(!fs.existsSync(path.join(r.root, "manager", "roon-bridge", "settings.json")), "the stale copy is set aside")
+  } finally { r.cleanup() }
+})
+
+test("a migrated address is not brought back after uninstall --purge (#27)", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager",
+                      before: root => writeSettings(path.join(root, "manager"), saved) })
+  try {
+    const old = path.join(r.root, "manager", "roon-bridge", "settings.json")
+    const mine = path.join(r.configRoot, "roon-bridge", "settings.json")
+    assert.equal(fs.readFileSync(mine, "utf8"), saved)
+    assert.ok(!fs.existsSync(old))
+    assert.equal(fs.readFileSync(old + ".migrated", "utf8"), saved)
+    r.uninstall("--purge")
+    assert.ok(!fs.existsSync(mine))
+    r.run()
+    assert.ok(!fs.existsSync(mine), "the purged address stays gone")
+  } finally { r.cleanup() }
+})
+
+test("the unit goes under the user manager's root, not the installer's (#27)", () => {
+  const oldUnit = root => path.join(root, "custom", "systemd", "user", "roon-bridge.service")
+  const r = install({ configHome: "custom", managerRoot: "manager", before: root => {
+    fs.mkdirSync(path.dirname(oldUnit(root)), { recursive: true })
+    fs.writeFileSync(oldUnit(root), "[Unit]\n")
+  } })
+  try {
+    assert.equal(r.unitFile, path.join(r.root, "manager", "systemd", "user", "roon-bridge.service"))
+    assert.equal(line(r.unit, "Environment"), `Environment="XDG_CONFIG_HOME=${r.configRoot}"`)
+    assert.ok(!fs.existsSync(oldUnit(r.root)), "the old unit under the installer's root is removed")
+  } finally { r.cleanup() }
+})
+
+test("with no XDG_CONFIG_HOME in the manager the unit goes to ~/.config", () => {
+  const r = install({ configHome: "custom" })
+  try {
+    assert.equal(r.unitFile, path.join(r.home, ".config", "systemd", "user", "roon-bridge.service"))
+  } finally { r.cleanup() }
+})
+
+test("uninstall.sh removes the unit from the manager's root", () => {
+  const r = install({ configHome: "custom", managerRoot: "man ager" })
+  try {
+    assert.ok(fs.existsSync(r.unitFile))
+    r.uninstall()
+    assert.ok(!fs.existsSync(r.unitFile))
+  } finally { r.cleanup() }
+})
+
+const unitIn = dir => path.join(dir, "systemd", "user", "roon-bridge.service")
+function writeUnit(dir) {
+  fs.mkdirSync(path.dirname(unitIn(dir)), { recursive: true })
+  fs.writeFileSync(unitIn(dir), "[Unit]\n")
+}
+
+test("the unit follows the manager's search path, not show-environment (#27)", () => {
+  // show-environment names a root the manager never loads units from.
+  const r = install({ configHome: "custom", managerRoot: "manager",
+                      unitDirs: (root, home) => [path.join(home, ".config", "systemd", "user")],
+                      before: root => writeUnit(path.join(root, "custom")) })
+  try {
+    assert.equal(r.unitFile, unitIn(path.join(r.home, ".config")))
+    assert.equal(line(r.unit, "Environment"), `Environment="XDG_CONFIG_HOME=${r.configRoot}"`)
+    assert.ok(!fs.existsSync(unitIn(path.join(r.root, "manager"))))
+    assert.ok(!fs.existsSync(unitIn(path.join(r.root, "custom"))), "the old copy goes once the new one is found")
+  } finally { r.cleanup() }
+})
+
+test("the installer's own root counts when it is in the search path (#27)", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager",
+                      unitDirs: root => [path.join(root, "custom", "systemd", "user")] })
+  try {
+    assert.equal(r.unitFile, unitIn(path.join(r.root, "custom")))
+  } finally { r.cleanup() }
+})
+
+test("with no user directory in the search path the old unit is kept (#27)", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager", unitDirs: () => [], fails: true,
+                      before: root => writeUnit(path.join(root, "custom")) })
+  try {
+    assert.ok(fs.existsSync(unitIn(path.join(r.root, "custom"))), "the working copy stays")
+    assert.ok(!fs.existsSync(unitIn(path.join(r.root, "manager"))))
+    assert.ok(!fs.existsSync(unitIn(path.join(r.home, ".config"))))
+  } finally { r.cleanup() }
+})
+
+test("uninstall.sh removes the unit the manager loaded", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager",
+                      unitDirs: root => [path.join(root, "elsewhere", "systemd", "user")] })
+  try {
+    assert.equal(r.unitFile, unitIn(path.join(r.root, "elsewhere")))
+    r.uninstall()
+    assert.ok(!fs.existsSync(r.unitFile))
+  } finally { r.cleanup() }
+})

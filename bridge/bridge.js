@@ -30,8 +30,7 @@ const RoonApiImage = require("node-roon-api-image");
 const RoonApiBrowse = require("node-roon-api-browse");
 const dbus = require("./dbus");
 const { MprisPlayer } = require("./mpris");
-
-const DEFAULT_ROON_PORT = 9330;
+const { DEFAULT_ROON_PORT, validHost, validPort, loadSettings: readSettings, saveSettings: writeSettings } = require("./settings");
 const BRIDGE_PORT = parseInt(process.env.BRIDGE_PORT || "47811", 10);
 const QUEUE_ITEMS = 6;
 const MAX_TEXT = 300;
@@ -47,36 +46,8 @@ const MPRIS_NAME = "org.mpris.MediaPlayer2.roon";
 
 // ------------------------------------------------------------ settings ---
 
-// Host names and IPv4 addresses; nothing that could change the URL's shape.
-const HOST_RE = /^(?=.{1,253}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$/;
-
-function validHost(h) { return h === "" || (typeof h === "string" && HOST_RE.test(h)); }
-function validPort(p) { return Number.isInteger(p) && p >= 1 && p <= 65535; }
-
-// The saved choice wins; with none saved, the env file gives a default;
-// with neither, the bridge searches the network.
-function loadSettings() {
-  try {
-    const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, "utf8"));
-    const host = typeof saved.host === "string" ? saved.host.trim() : "";
-    const port = saved.port === undefined ? DEFAULT_ROON_PORT : saved.port;
-    if (validHost(host) && validPort(port)) return { host, port, source: "settings" };
-    console.error(`ignoring invalid ${SETTINGS_FILE}`);
-  } catch (e) {
-    if (e.code !== "ENOENT") console.error(`ignoring unreadable ${SETTINGS_FILE}`);
-  }
-  const envHost = (process.env.ROON_HOST || "").trim();
-  const envPort = parseInt(process.env.ROON_PORT || String(DEFAULT_ROON_PORT), 10);
-  if (envHost && validHost(envHost) && validPort(envPort)) return { host: envHost, port: envPort, source: "env" };
-  return { host: "", port: DEFAULT_ROON_PORT, source: "default" };
-}
-
-function saveSettings(host, port) {
-  fs.mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
-  const tmp = SETTINGS_FILE + ".tmp";
-  fs.writeFileSync(tmp, JSON.stringify({ host, port }, null, 2) + "\n", { mode: 0o600 });
-  fs.renameSync(tmp, SETTINGS_FILE);
-}
+function loadSettings() { return readSettings(SETTINGS_FILE); }
+function saveSettings(host, port) { writeSettings(SETTINGS_FILE, host, port); }
 
 let settings = loadSettings();
 

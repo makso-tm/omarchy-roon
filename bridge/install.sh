@@ -4,13 +4,17 @@
 # the dependencies again when their pinned versions changed (or always with
 # --refresh-deps). Touches only:
 #   ~/.config/roon-bridge/env            (created from env.example if missing)
-#   ~/.config/systemd/user/roon-bridge.service
+#   ~/.config/systemd/user/roon-bridge.service  (the user configuration
+#                                               directory in the user manager's
+#                                               unit search path)
 # It does not change the bar or any other configuration.
 set -euo pipefail
 
 BRIDGE_DIR="$(dirname "$(readlink -f "$0")")"
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/roon-bridge"
-UNIT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/roon-bridge.service"
+# The service gets this root too, so the bridge writes settings.json next to the
+# env file even when the user manager has another (or no) XDG_CONFIG_HOME.
+CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}"
+CONFIG_DIR="$CONFIG_ROOT/roon-bridge"
 
 for cmd in node git curl openssl tar systemctl; do
   command -v "$cmd" >/dev/null || { echo "missing dependency: $cmd" >&2; exit 1; }
@@ -25,20 +29,108 @@ if [[ ${1:-} == --refresh-deps || "$(cat "$BRIDGE_DIR/node_modules/.pinned" 2>/d
   "$BRIDGE_DIR/fetch-deps.sh"
 fi
 
+# The user manager's configuration root: its XDG_CONFIG_HOME, else ~/.config.
+# show-environment quotes a value with spaces or other special characters for
+# the shell ("..." with \ escapes, or $'...' when it holds control characters),
+# so the quoting is undone here.
+manager_config_home() {
+  local v
+  v=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^XDG_CONFIG_HOME=//p' | head -n 1) || true
+  if [[ $v == \"*\" ]]; then
+    # shellcheck disable=SC2001  # a backreference is needed to unescape
+    v=$(sed 's/\\\(.\)/\1/g' <<<"${v:1:${#v}-2}")
+  elif [[ $v == \$\'*\' ]]; then
+    v=$(printf '%b' "${v:2:${#v}-3}")
+  fi
+  [[ $v == /* ]] || v=$HOME/.config
+  printf '%s\n' "$v"
+}
+
+# The directories the running user manager loads units from, one per line.
+# systemctl prints them space-separated and quotes one that needs it the way
+# show-environment does, so they are split by a shell-like reader.
+manager_unit_path() {
+  systemctl --user show -p UnitPath --value 2>/dev/null | node -e '
+    const s = require("fs").readFileSync(0, "utf8").trim()
+    const out = []
+    let cur = null, i = 0
+    while (i < s.length) {
+      const c = s[i++]
+      if (/\s/.test(c)) { if (cur !== null) out.push(cur); cur = null; continue }
+      cur = cur || ""
+      if (c === "\\") cur += s[i++] || ""
+      else if (c === "\x27") { const j = s.indexOf("\x27", i); cur += s.slice(i, j < 0 ? s.length : j); i = j < 0 ? s.length : j + 1 }
+      else if (c === "\"") { while (i < s.length && s[i] !== "\"") cur += s[i] === "\\" ? s[++i] : s[i], i++; i++ }
+      else cur += c
+    }
+    if (cur !== null) out.push(cur)
+    for (const p of out) if (p.startsWith("/")) console.log(p)
+  ' || true
+}
+
+# The unit goes where the user manager looks for it: its user configuration
+# directory, as its unit search path lists it. That follows the manager's own
+# XDG_CONFIG_HOME, which is not always the one show-environment reports, so the
+# likely roots are only candidates and must appear in the search path. With no
+# match, the first user directory ending in systemd/user outside the system
+# trees is taken. Nothing is written when there is none.
+manager_root=$(manager_config_home)
+UNIT_PATHS=$(manager_unit_path)
+unit_dir() {
+  local p c
+  for c in "$manager_root" "$CONFIG_ROOT" "$HOME/.config"; do
+    if grep -qxF "$c/systemd/user" <<<"$UNIT_PATHS"; then printf '%s\n' "$c/systemd/user"; return; fi
+  done
+  while IFS= read -r p; do
+    case $p in
+      /etc/*|/usr/*|/lib/*|/run/*) ;;
+      */systemd/user) printf '%s\n' "$p"; return ;;
+    esac
+  done <<<"$UNIT_PATHS"
+}
+unit_dir=$(unit_dir)
+if [[ -z $unit_dir ]]; then
+  echo "found no user unit directory in the user manager's search path;" >&2
+  echo "check: systemctl --user show -p UnitPath" >&2
+  exit 1
+fi
+UNIT="$unit_dir/roon-bridge.service"
+# Copies an older installer may have written under another root.
+OLD_UNITS=()
+for c in "$CONFIG_ROOT" "$manager_root" "$HOME/.config"; do
+  old="$c/systemd/user/roon-bridge.service"
+  if [[ $old != "$UNIT" && -f $old && " ${OLD_UNITS[*]} " != *" $old "* ]]; then OLD_UNITS+=("$old"); fi
+done
+
 if [[ ! -f $CONFIG_DIR/env ]]; then
   mkdir -p "$CONFIG_DIR"
   cp "$BRIDGE_DIR/env.example" "$CONFIG_DIR/env"
   echo "created $CONFIG_DIR/env"
 fi
 
-# Quotes one argument for a systemd unit line: backslashes and quotes are
-# escaped, and % and $ doubled so systemd takes them literally.
+# Older units took XDG_CONFIG_HOME from the user manager, so the address saved
+# from the widget may sit under that root. Bring it along once, never over a
+# settings.json already here. The old copy is then renamed to settings.json.migrated, so it is not brought
+# along again (after `uninstall.sh --purge`, for one); the bridge no longer
+# reads it either way.
+old_settings="$manager_root/roon-bridge/settings.json"
+if [[ $manager_root != "$CONFIG_ROOT" && -f $old_settings ]]; then
+  if [[ ! -e $CONFIG_DIR/settings.json ]]; then
+    install -m 600 "$old_settings" "$CONFIG_DIR/settings.json"
+    echo "copied the saved Roon Core address from $manager_root/roon-bridge"
+  fi
+  mv -f "$old_settings" "$old_settings.migrated"
+fi
+
+# Quotes one value for a systemd unit line: backslashes and quotes are
+# escaped and % doubled, so systemd takes it literally. A $ needs nothing:
+# Environment= never expands variables, and ExecStart= is written with the ":"
+# prefix, which turns expansion off for the executable and its arguments alike.
 unit_quote() {
   local s=$1
   s=${s//\\/\\\\}
   s=${s//\"/\\\"}
   s=${s//%/%%}
-  s=${s//\$/\$\$}
   printf '"%s"' "$s"
 }
 
@@ -52,7 +144,8 @@ After=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=${CONFIG_DIR//%/%%}/env
-ExecStart=$(unit_quote "$(command -v node)") $(unit_quote "$BRIDGE_DIR/bridge.js")
+Environment=$(unit_quote "XDG_CONFIG_HOME=$CONFIG_ROOT")
+ExecStart=:$(unit_quote "$(command -v node)") $(unit_quote "$BRIDGE_DIR/bridge.js")
 Restart=on-failure
 RestartSec=5
 
@@ -61,7 +154,19 @@ WantedBy=default.target
 UNIT
 echo "wrote $UNIT"
 
+# An older copy elsewhere goes only once the new one is in place, and the
+# user manager must then find the unit.
 systemctl --user daemon-reload
+for old in "${OLD_UNITS[@]}"; do
+  rm -f "$old" "$(dirname "$old")/default.target.wants/roon-bridge.service"
+  echo "removed the old unit $old"
+done
+(( ${#OLD_UNITS[@]} == 0 )) || systemctl --user daemon-reload
+if ! fragment=$(systemctl --user cat roon-bridge.service 2>/dev/null | head -n 1) || [[ -z $fragment ]]; then
+  echo "the user manager does not find roon-bridge.service in $unit_dir" >&2
+  exit 1
+fi
+[[ $fragment == "# $UNIT" ]] || echo "note: the user manager loads ${fragment#\# }" >&2
 systemctl --user enable roon-bridge.service >/dev/null
 
 systemctl --user restart roon-bridge.service

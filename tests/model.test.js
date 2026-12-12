@@ -131,6 +131,13 @@ test("parseAddress rejects bad input", () => {
     assert.equal(M.parseAddress(bad), null, String(bad))
 })
 
+test("parseAddress accepts one trailing dot on a host name (#26)", () => {
+  assert.deepEqual({ ...M.parseAddress("core.example.com.") }, { host: "core.example.com.", port: 9330 })
+  assert.deepEqual({ ...M.parseAddress("core.example.com.:9100") }, { host: "core.example.com.", port: 9100 })
+  for (const bad of ["core.example.com..", ".", "..", ".core", "core..lan"])
+    assert.equal(M.parseAddress(bad), null, bad)
+})
+
 test("formatAddress hides the default port", () => {
   assert.equal(M.formatAddress("core", 9330), "core")
   assert.equal(M.formatAddress("core", 9100), "core:9100")
@@ -157,4 +164,45 @@ test("snapVolume keeps fractional steps", () => {
   assert.equal(M.snapVolume(150, whole), 100)
   assert.equal(M.snapVolume(-3, whole), 0)
   assert.equal(M.snapVolume(7.4, {}), 7)
+})
+
+test("needsFollow sends until the bridge confirms the selected zone (#25)", () => {
+  assert.equal(M.needsFollow("a", "", ""), true)            // first time after a reconnect
+  assert.equal(M.needsFollow("a", "a", ""), false)          // confirmed: no duplicates
+  assert.equal(M.needsFollow("a", "", "a"), false)          // already on its way
+  assert.equal(M.needsFollow("b", "a", ""), true)           // another zone selected
+  assert.equal(M.needsFollow("b", "a", "c"), true)          // selection changed while one is out
+  assert.equal(M.needsFollow("a", "a", "b"), true)          // back to the confirmed zone overrides b
+  assert.equal(M.needsFollow("", "a", ""), false)
+})
+
+test("the longest valid host name survives the widget's clamp (#26)", () => {
+  const label = "a".repeat(63)
+  const name = [label, label, label, "a".repeat(61)].join(".") + "."   // 253 characters and the dot
+  assert.equal(name.length, 254)
+  assert.equal(M.parseAddress(name).host, name)
+  assert.equal(M.clampText(name, M.MAX_HOST), name)
+})
+
+test("needsFollow sends one request at a time (#25)", () => {
+  assert.equal(M.needsFollow("b", "", "a", true), false)    // a is out: b waits for its answer
+  assert.equal(M.needsFollow("b", "a", "", false), true)    // a confirmed: b goes out next
+  assert.equal(M.needsFollow("a", "a", "", false), false)   // back on a before the answer: nothing to send
+  assert.equal(M.needsFollow("b", "", "", false), true)     // a failed while b was selected: b right away
+})
+
+test("connectionAction: the last connection choice wins (#28)", () => {
+  // Automatic search chosen while a fixed address is still being saved: it
+  // waits instead of being dropped because the bridge still reports "auto".
+  assert.equal(M.connectionAction("auto", "auto", "", true), "queue")
+  assert.equal(M.connectionAction("manual", "auto", "", true), "queue")
+  // Decided again when the save answers: after the fixed address was saved it
+  // is sent, even before the bridge reports the new mode ...
+  assert.equal(M.connectionAction("auto", "auto", "manual", false), "send")
+  // ... and after a failed save the bridge still searches, so nothing is sent.
+  assert.equal(M.connectionAction("auto", "auto", "", false), "skip")
+  assert.equal(M.connectionAction("auto", "manual", "", false), "send")
+  assert.equal(M.connectionAction("auto", "manual", "auto", false), "skip")
+  assert.equal(M.connectionAction("manual", "manual", "", false), "send")
+  assert.equal(M.connectionAction("manual", "auto", "auto", false), "send")
 })
