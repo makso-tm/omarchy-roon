@@ -120,16 +120,21 @@ fi
 # along again (after `uninstall.sh --purge`, for one); the bridge no longer
 # reads it either way. Its path is recorded in $CONFIG_DIR/migrated, one per
 # line, so `uninstall.sh --purge` can remove it too.
+# A copy an earlier installer already renamed there is recorded as well.
 old_settings="$manager_root/roon-bridge/settings.json"
-if [[ $manager_root != "$CONFIG_ROOT" && ! $manager_root/roon-bridge -ef $CONFIG_DIR && -f $old_settings ]]; then
-  if [[ ! -e $CONFIG_DIR/settings.json ]]; then
-    install -m 600 "$old_settings" "$CONFIG_DIR/settings.json"
-    echo "copied the saved Roon Core address from $manager_root/roon-bridge"
+if [[ $manager_root != "$CONFIG_ROOT" && ! $manager_root/roon-bridge -ef $CONFIG_DIR ]]; then
+  if [[ -f $old_settings ]]; then
+    if [[ ! -e $CONFIG_DIR/settings.json ]]; then
+      install -m 600 "$old_settings" "$CONFIG_DIR/settings.json"
+      echo "copied the saved Roon Core address from $manager_root/roon-bridge"
+    fi
+    mv -f "$old_settings" "$old_settings.migrated"
   fi
-  mv -f "$old_settings" "$old_settings.migrated"
-  touch "$CONFIG_DIR/migrated"
-  grep -qxF -- "$old_settings.migrated" "$CONFIG_DIR/migrated" ||
-    printf '%s\n' "$old_settings.migrated" >> "$CONFIG_DIR/migrated"
+  if [[ -f $old_settings.migrated || -L $old_settings.migrated ]]; then
+    touch "$CONFIG_DIR/migrated"
+    grep -qxF -- "$old_settings.migrated" "$CONFIG_DIR/migrated" ||
+      printf '%s\n' "$old_settings.migrated" >> "$CONFIG_DIR/migrated"
+  fi
 fi
 
 # Quotes one value for a systemd unit line: backslashes and quotes are

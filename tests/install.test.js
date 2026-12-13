@@ -206,6 +206,56 @@ test("uninstall --purge removes only recorded settings copies (#34)", () => {
   } finally { r.cleanup() }
 })
 
+test("uninstall --purge removes a copy an earlier installer already set aside (#34)", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager", before: root => {
+    fs.mkdirSync(path.join(root, "manager", "roon-bridge"), { recursive: true })
+    fs.writeFileSync(path.join(root, "manager", "roon-bridge", "settings.json.migrated"), saved)
+  } })
+  try {
+    const copy = path.join(r.root, "manager", "roon-bridge", "settings.json.migrated")
+    assert.equal(fs.readFileSync(path.join(r.configRoot, "roon-bridge", "migrated"), "utf8"), copy + "\n")
+    r.uninstall("--purge")
+    assert.ok(!fs.existsSync(copy))
+  } finally { r.cleanup() }
+})
+
+test("a copy that cannot be removed does not stop the rest of --purge (#34)", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager",
+                      before: root => writeSettings(path.join(root, "manager"), saved) })
+  const oldDir = path.join(r.root, "manager", "roon-bridge")
+  try {
+    const copy = path.join(oldDir, "settings.json.migrated")
+    const config = path.join(r.configRoot, "roon-bridge")
+    const state = path.join(r.home, ".local", "state", "roon-bridge")
+    fs.mkdirSync(state, { recursive: true })
+    fs.chmodSync(oldDir, 0o555)
+    assert.throws(() => r.uninstall("--purge"))
+    assert.ok(fs.existsSync(copy))
+    assert.ok(!fs.existsSync(state), "the state goes anyway")
+    assert.deepEqual(fs.readdirSync(config), ["migrated"], "only the record stays")
+    assert.equal(fs.readFileSync(path.join(config, "migrated"), "utf8"), copy + "\n")
+    fs.chmodSync(oldDir, 0o755)
+    r.uninstall("--purge")
+    assert.ok(!fs.existsSync(copy), "a second run removes it")
+    assert.ok(!fs.existsSync(config))
+  } finally { if (fs.existsSync(oldDir)) fs.chmodSync(oldDir, 0o755); r.cleanup() }
+})
+
+test("uninstall --purge removes a set-aside link but not its target (#34)", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager", before: root => {
+    fs.writeFileSync(path.join(root, "target.json"), saved)
+    fs.mkdirSync(path.join(root, "manager", "roon-bridge"), { recursive: true })
+    fs.symlinkSync(path.join(root, "target.json"), path.join(root, "manager", "roon-bridge", "settings.json"))
+  } })
+  try {
+    const copy = path.join(r.root, "manager", "roon-bridge", "settings.json.migrated")
+    assert.ok(fs.lstatSync(copy).isSymbolicLink())
+    r.uninstall("--purge")
+    assert.ok(!fs.existsSync(copy) && !fs.lstatSync(path.dirname(copy), { throwIfNoEntry: false }))
+    assert.equal(fs.readFileSync(path.join(r.root, "target.json"), "utf8"), saved, "the target stays")
+  } finally { r.cleanup() }
+})
+
 test("the unit goes under the user manager's root, not the installer's (#27)", () => {
   const oldUnit = root => path.join(root, "custom", "systemd", "user", "roon-bridge.service")
   const r = install({ configHome: "custom", managerRoot: "manager", before: root => {

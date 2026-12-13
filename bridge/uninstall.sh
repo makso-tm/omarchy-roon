@@ -47,16 +47,31 @@ echo "removed the roon-bridge service"
 
 if [[ ${1:-} == --purge ]]; then
   # The settings.json copies install.sh set aside under another root, as it
-  # recorded them. Only such a file is removed, then its directory if empty.
+  # recorded them. Only such a file (or the link it was) is removed, then its
+  # directory if empty. One that cannot be removed does not stop the rest.
+  failed=()
   if [[ -f $CONFIG_DIR/migrated ]]; then
     while IFS= read -r copy; do
-      [[ $copy == /*/roon-bridge/settings.json.migrated && -f $copy && ! -L $copy ]] || continue
-      rm -f -- "$copy"
-      rmdir -- "$(dirname "$copy")" 2>/dev/null || true
-      echo "removed $copy"
+      [[ $copy == /*/roon-bridge/settings.json.migrated ]] || continue
+      [[ -L $copy || -f $copy ]] || continue
+      if rm -f -- "$copy"; then
+        rmdir -- "$(dirname "$copy")" 2>/dev/null || true
+        echo "removed $copy"
+      else
+        failed+=("$copy")
+      fi
     done < "$CONFIG_DIR/migrated"
   fi
-  rm -rf "$CONFIG_DIR" "$STATE_DIR" "$CACHE_DIR"
+  rm -rf "$STATE_DIR" "$CACHE_DIR"
+  if (( ${#failed[@]} )); then
+    # Everything else goes; the record of what is left stays for the next run.
+    find "$CONFIG_DIR" -mindepth 1 -maxdepth 1 ! -name migrated -exec rm -rf -- {} +
+    printf '%s\n' "${failed[@]}" > "$CONFIG_DIR/migrated"
+    echo "removed $STATE_DIR and $CACHE_DIR" >&2
+    echo "could not remove ${failed[*]}; fix that, then run uninstall.sh --purge again" >&2
+    exit 1
+  fi
+  rm -rf "$CONFIG_DIR"
   echo "removed $CONFIG_DIR, $STATE_DIR and $CACHE_DIR"
 else
   echo "kept $CONFIG_DIR, $STATE_DIR and $CACHE_DIR (use --purge to remove them)"
