@@ -206,3 +206,22 @@ test("connectionAction: the last connection choice wins (#28)", () => {
   assert.equal(M.connectionAction("manual", "manual", "", false), "send")
   assert.equal(M.connectionAction("manual", "auto", "auto", false), "send")
 })
+
+test("savedModeAfter: a save without a clear answer does not hide the next choice (#33)", () => {
+  // A fixed address is saved while the bridge searches; automatic search is
+  // chosen meanwhile and waits. The save's answer is lost (aborted: status 0),
+  // so whether the bridge saved it is unknown and the waiting choice is sent.
+  let saved = M.savedModeAfter("", "manual", 0)
+  assert.equal(saved, "unknown")
+  assert.equal(M.connectionAction("auto", "auto", saved, false), "send")
+  // A server error is no clear answer either.
+  assert.equal(M.savedModeAfter("", "manual", 500), "unknown")
+  assert.equal(M.savedModeAfter("auto", "manual", 503), "unknown")
+  // A confirmed save counts as the new mode ...
+  assert.equal(M.savedModeAfter("", "manual", 200), "manual")
+  assert.equal(M.savedModeAfter("unknown", "auto", 200), "auto")
+  // ... and one the bridge refused changes nothing.
+  assert.equal(M.savedModeAfter("", "manual", 400), "")
+  assert.equal(M.savedModeAfter("manual", "manual", 400), "manual")
+  assert.equal(M.connectionAction("auto", "auto", M.savedModeAfter("", "manual", 400), false), "skip")
+})

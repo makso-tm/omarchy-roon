@@ -26,7 +26,8 @@ Column {
   // when the save answers, so the user's last choice wins (#28).
   property var saving: null
   property var queued: null
-  // The mode of the last confirmed save until the bridge reports a change.
+  // The mode of the last confirmed save until the bridge reports a change,
+  // or "unknown" after a save that got no clear answer (#33).
   property string savedMode: ""
 
   Connections {
@@ -50,10 +51,10 @@ Column {
 
   function send(choice) {
     settings.saving = choice
-    choice.xhr = owner.configure(choice.host, choice.port, function(ok) {
+    choice.xhr = owner.configure(choice.host, choice.port, function(ok, status) {
       saveWatchdog.stop()
       settings.saving = null
-      if (ok) settings.savedMode = choice.host ? "manual" : "auto"
+      settings.savedMode = Model.savedModeAfter(settings.savedMode, choice.host ? "manual" : "auto", status)
       if (choice.done) choice.done(ok)
       var next = settings.queued
       settings.queued = null
