@@ -75,15 +75,18 @@ manager_unit_path() {
 # The unit goes where the user manager looks for it: its user configuration
 # directory, as its unit search path lists it. That follows the manager's own
 # XDG_CONFIG_HOME, which is not always the one show-environment reports, so the
-# likely roots are only candidates and must appear in the search path. With no
-# match, the first user directory ending in systemd/user outside the system
-# trees is taken. Nothing is written when there is none.
+# likely roots are only candidates and must appear in the search path. Both
+# sides are compared fully resolved, so a systemd/user that links to a
+# directory of another name still matches. With no match, the first user
+# directory ending in systemd/user outside the system trees is taken. Nothing
+# is written when there is none.
 manager_root=$(manager_config_home)
 UNIT_PATHS=$(manager_unit_path)
 unit_dir() {
   local p c
   for c in "$manager_root" "$CONFIG_ROOT" "$(canon "$HOME/.config")"; do
-    if grep -qxF "$c/systemd/user" <<<"$UNIT_PATHS"; then printf '%s\n' "$c/systemd/user"; return; fi
+    p=$(canon "$c/systemd/user")
+    if grep -qxF -- "$p" <<<"$UNIT_PATHS"; then printf '%s\n' "$p"; return; fi
   done
   while IFS= read -r p; do
     case $p in
@@ -99,12 +102,16 @@ if [[ -z $unit_dir ]]; then
   exit 1
 fi
 UNIT="$unit_dir/roon-bridge.service"
-# Copies an older installer may have written under another root.
+DESCRIPTION="Roon bridge for the Omarchy shell"
+# Copies an older installer wrote under another root: they carry its
+# description, as uninstall.sh checks. Another file of that name is the
+# user's and stays. The same file reached another way (a symlinked root, say)
+# is not one of them.
 OLD_UNITS=()
-# The same file reached another way (a symlinked root, say) is not one of them.
 for c in "$CONFIG_ROOT" "$manager_root" "$(canon "$HOME/.config")"; do
   old="$c/systemd/user/roon-bridge.service"
   [[ -f $old && $old != "$UNIT" && ! $old -ef $UNIT ]] || continue
+  grep -qxF "Description=$DESCRIPTION" "$old" || continue
   [[ " ${OLD_UNITS[*]} " != *" $old "* ]] && OLD_UNITS+=("$old")
 done
 
@@ -153,7 +160,7 @@ mkdir -p "$(dirname "$UNIT")"
 rm -f "$UNIT"
 cat > "$UNIT" <<UNIT
 [Unit]
-Description=Roon bridge for the Omarchy shell
+Description=$DESCRIPTION
 After=network-online.target
 
 [Service]
@@ -169,14 +176,33 @@ WantedBy=default.target
 UNIT
 echo "wrote $UNIT"
 
-# An older copy elsewhere goes only once the new one is in place, and the
-# user manager must then find the unit.
-systemctl --user daemon-reload
+# An older copy elsewhere is set aside, with its enable link when that link
+# points to it, so the user manager finds the new unit. Both come back if the
+# new unit is not found or cannot be enabled, and go only once it is enabled.
+OLD_LINK_TARGETS=()   # per old unit: its enable link's target, or empty
+wants_link() { printf '%s\n' "$(dirname "$1")/default.target.wants/roon-bridge.service"; }
+restore_old_units() {
+  local i old link
+  for i in "${!OLD_UNITS[@]}"; do
+    old=${OLD_UNITS[i]} link=$(wants_link "${OLD_UNITS[i]}")
+    if [[ -e $old.install-backup ]]; then mv -f -- "$old.install-backup" "$old"; fi
+    if [[ -n ${OLD_LINK_TARGETS[i]} && ! -e $link && ! -L $link ]]; then ln -s -- "${OLD_LINK_TARGETS[i]}" "$link"; fi
+  done
+  systemctl --user daemon-reload || true
+  echo "kept the old unit ${OLD_UNITS[*]}" >&2
+}
+(( ${#OLD_UNITS[@]} == 0 )) || trap 'status=$?; (( status == 0 )) || restore_old_units; exit $status' EXIT
 for old in "${OLD_UNITS[@]}"; do
-  rm -f "$old" "$(dirname "$old")/default.target.wants/roon-bridge.service"
-  echo "removed the old unit $old"
+  link=$(wants_link "$old")
+  if [[ -L $link && $link -ef $old ]]; then
+    OLD_LINK_TARGETS+=("$(readlink -- "$link")")
+    rm -f -- "$link"
+  else
+    OLD_LINK_TARGETS+=("")
+  fi
+  mv -f -- "$old" "$old.install-backup"
 done
-(( ${#OLD_UNITS[@]} == 0 )) || systemctl --user daemon-reload
+systemctl --user daemon-reload
 if ! fragment=$(systemctl --user cat roon-bridge.service 2>/dev/null | head -n 1) || [[ -z $fragment ]]; then
   echo "the user manager does not find roon-bridge.service in $unit_dir" >&2
   exit 1
@@ -190,6 +216,11 @@ if [[ $loaded != "$UNIT" && ! $loaded -ef $UNIT ]]; then
   exit 1
 fi
 systemctl --user enable roon-bridge.service >/dev/null
+trap - EXIT
+for old in "${OLD_UNITS[@]}"; do
+  rm -f -- "$old.install-backup"
+  echo "removed the old unit $old"
+done
 
 systemctl --user restart roon-bridge.service
 echo "roon-bridge: $(systemctl --user is-active roon-bridge.service)"

@@ -1,4 +1,4 @@
-// Tests for bridge/install.sh and uninstall.sh: the systemd unit (#22, #27).
+// Tests for bridge/install.sh and uninstall.sh: the systemd unit (#22, #27, #39, #40, #41).
 // The installer runs in a scratch directory with stubs for git, curl, openssl,
 // tar and systemctl, so nothing is fetched and no service is touched.
 "use strict"
@@ -16,7 +16,8 @@ const BRIDGE = path.join(__dirname, "..", "bridge")
 //   (default: managerRoot's systemd/user, else ~/.config/systemd/user).
 // before(root, home): prepares files before the installer runs.
 // fails: the installer is expected to exit with an error.
-function install({ configHome, managerRoot, unitDirs, before, fails }) {
+// enableFails: `systemctl --user enable` fails.
+function install({ configHome, managerRoot, unitDirs, before, fails, enableFails }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "roon-install-"))
   const nodeDir = path.join(root, "bin$x%y")          // a $ and a % in Node's path
   const stubs = path.join(root, "stub")
@@ -37,6 +38,7 @@ function install({ configHome, managerRoot, unitDirs, before, fails }) {
     : [path.join(managerRoot ? path.join(root, managerRoot) : path.join(home, ".config"), "systemd", "user")]
   const unitPath = ["/run/user/0/systemd/transient", ...userDirs, "/etc/systemd/user", "/usr/lib/systemd/user"]
   fs.writeFileSync(path.join(stubs, "unit-path"), unitPath.join("\n") + "\n")
+  if (enableFails) fs.writeFileSync(path.join(stubs, "enable-fails"), "")
   // Like systemd, the stub finds the unit only in a directory of its search path:
   // `cat` prints "# <file>" and the unit, `enable` fails when it is not there.
   fs.writeFileSync(path.join(stubs, "systemctl"), `#!/bin/bash
@@ -52,7 +54,8 @@ case "$2" in
     elif [ "$4" = FragmentPath ]; then find_unit "$6" || echo
     fi ;;
   cat) f=$(find_unit "$3") || { echo "No files found for $3." >&2; exit 1; }; echo "# $f"; cat "$f" ;;
-  enable) find_unit "$3" >/dev/null || { echo "Unit file $3 does not exist." >&2; exit 1; } ;;
+  enable) [ -e "$d/enable-fails" ] && { echo "Failed to enable unit." >&2; exit 1; }
+          find_unit "$3" >/dev/null || { echo "Unit file $3 does not exist." >&2; exit 1; } ;;
 esac
 exit 0
 `, { mode: 0o755 })
@@ -81,6 +84,8 @@ exit 0
   return { root, home, nodeDir, bridge, configRoot, unitFile, unit, run, uninstall, cleanup }
 }
 
+// A unit as install.sh writes it: uninstall.sh and the installer know it by its description.
+const OWN_UNIT = "[Unit]\nDescription=Roon bridge for the Omarchy shell\n"
 const line = (unit, key) => unit.split("\n").find(l => l.startsWith(key + "="))
 
 test("ExecStart keeps a literal $ in Node's path and the bridge's (#22)", () => {
@@ -260,7 +265,7 @@ test("the unit goes under the user manager's root, not the installer's (#27)", (
   const oldUnit = root => path.join(root, "custom", "systemd", "user", "roon-bridge.service")
   const r = install({ configHome: "custom", managerRoot: "manager", before: root => {
     fs.mkdirSync(path.dirname(oldUnit(root)), { recursive: true })
-    fs.writeFileSync(oldUnit(root), "[Unit]\n")
+    fs.writeFileSync(oldUnit(root), OWN_UNIT)
   } })
   try {
     assert.equal(r.unitFile, path.join(r.root, "manager", "systemd", "user", "roon-bridge.service"))
@@ -288,7 +293,13 @@ test("uninstall.sh removes the unit from the manager's root", () => {
 const unitIn = dir => path.join(dir, "systemd", "user", "roon-bridge.service")
 function writeUnit(dir) {
   fs.mkdirSync(path.dirname(unitIn(dir)), { recursive: true })
-  fs.writeFileSync(unitIn(dir), "[Unit]\n")
+  fs.writeFileSync(unitIn(dir), OWN_UNIT)
+}
+// The enable link systemctl makes in the unit's directory.
+const wantsIn = dir => path.join(dir, "systemd", "user", "default.target.wants", "roon-bridge.service")
+function enableUnit(dir, target = unitIn(dir)) {
+  fs.mkdirSync(path.dirname(wantsIn(dir)), { recursive: true })
+  fs.symlinkSync(target, wantsIn(dir))
 }
 
 test("the unit follows the manager's search path, not show-environment (#27)", () => {
@@ -369,5 +380,91 @@ test("uninstall.sh keeps a unit of the same name it did not write (#31)", () => 
     r.uninstall()
     assert.ok(!fs.existsSync(r.unitFile), "the installer's unit goes")
     assert.ok(fs.existsSync(foreign), "the user's own unit stays")
+  } finally { r.cleanup() }
+})
+
+// #39: only units the installer wrote, and only their own enable links, are removed.
+test("the installer keeps a unit of the same name it did not write (#39)", () => {
+  const foreign = "[Unit]\nDescription=my own roon-bridge\n"
+  const r = install({ configHome: "custom", managerRoot: "manager", before: root => {
+    const dir = path.join(root, "custom")
+    fs.mkdirSync(path.dirname(unitIn(dir)), { recursive: true })
+    fs.writeFileSync(unitIn(dir), foreign)
+    enableUnit(dir)
+  } })
+  try {
+    const dir = path.join(r.root, "custom")
+    assert.equal(r.unitFile, unitIn(path.join(r.root, "manager")))
+    assert.equal(fs.readFileSync(unitIn(dir), "utf8"), foreign, "the user's unit stays")
+    assert.equal(fs.readlinkSync(wantsIn(dir)), unitIn(dir), "and its enable link")
+  } finally { r.cleanup() }
+})
+
+test("an old unit goes, but an enable link that is not its own stays (#39)", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager", before: root => {
+    writeUnit(path.join(root, "custom"))
+    fs.writeFileSync(path.join(root, "other.service"), "[Unit]\n")
+    enableUnit(path.join(root, "custom"), path.join(root, "other.service"))
+  } })
+  try {
+    const dir = path.join(r.root, "custom")
+    assert.ok(!fs.existsSync(unitIn(dir)), "the installer's old unit goes")
+    assert.equal(fs.readlinkSync(wantsIn(dir)), path.join(r.root, "other.service"))
+  } finally { r.cleanup() }
+})
+
+// #40: the old unit and its enable link stay until the new unit is enabled.
+test("a failed enable keeps the old unit and its enable link (#40)", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager", enableFails: true, fails: true,
+                      before: root => { writeUnit(path.join(root, "custom")); enableUnit(path.join(root, "custom")) } })
+  try {
+    const dir = path.join(r.root, "custom")
+    assert.equal(fs.readFileSync(unitIn(dir), "utf8"), OWN_UNIT, "the old unit is back")
+    assert.equal(fs.readlinkSync(wantsIn(dir)), unitIn(dir), "and its enable link")
+    assert.ok(!fs.existsSync(unitIn(dir) + ".install-backup"))
+  } finally { r.cleanup() }
+})
+
+test("a replacement the manager does not load keeps the old unit (#40)", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager", fails: true,
+                      unitDirs: root => [path.join(root, "override", "systemd", "user"),
+                                         path.join(root, "manager", "systemd", "user")],
+                      before: root => {
+                        fs.mkdirSync(path.dirname(unitIn(path.join(root, "override"))), { recursive: true })
+                        fs.writeFileSync(unitIn(path.join(root, "override")), "[Unit]\nDescription=someone else's\n")
+                        writeUnit(path.join(root, "custom"))
+                        enableUnit(path.join(root, "custom"))
+                      } })
+  try {
+    const dir = path.join(r.root, "custom")
+    assert.equal(fs.readFileSync(unitIn(dir), "utf8"), OWN_UNIT)
+    assert.equal(fs.readlinkSync(wantsIn(dir)), unitIn(dir))
+  } finally { r.cleanup() }
+})
+
+test("a successful migration removes the old unit and its enable link (#40)", () => {
+  const r = install({ configHome: "custom", managerRoot: "manager",
+                      before: root => { writeUnit(path.join(root, "custom")); enableUnit(path.join(root, "custom")) } })
+  try {
+    const dir = path.join(r.root, "custom")
+    assert.ok(!fs.existsSync(unitIn(dir)))
+    assert.ok(!fs.lstatSync(wantsIn(dir), { throwIfNoEntry: false }))
+    assert.ok(!fs.existsSync(unitIn(dir) + ".install-backup"))
+  } finally { r.cleanup() }
+})
+
+// #41: a systemd/user that links to a directory of another name.
+test("a symlinked user unit directory is matched by its resolved path (#41)", () => {
+  const r = install({ unitDirs: (root, home) => [path.join(home, ".config", "systemd", "user"),
+                                                 path.join(root, "data", "systemd", "user")],
+                      before: (root, home) => {
+                        fs.mkdirSync(path.join(root, "units"))
+                        fs.mkdirSync(path.join(root, "data", "systemd", "user"), { recursive: true })
+                        fs.mkdirSync(path.join(home, ".config", "systemd"), { recursive: true })
+                        fs.symlinkSync(path.join(root, "units"), path.join(home, ".config", "systemd", "user"))
+                      } })
+  try {
+    assert.ok(fs.existsSync(path.join(r.root, "units", "roon-bridge.service")), "the unit goes to the linked directory")
+    assert.ok(!fs.existsSync(path.join(r.root, "data", "systemd", "user", "roon-bridge.service")))
   } finally { r.cleanup() }
 })
