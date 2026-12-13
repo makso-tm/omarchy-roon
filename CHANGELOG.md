@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project uses [Semantic Versioning](https://semver.org/).
 
+## [2.7.4] - 2026-12-13
+
+### Fixed
+- Choosing automatic discovery while a fixed address is being saved takes
+  effect even when the save gets no answer (#33).
+
 ## [2.7.3] - 2026-12-12
 
 ### Fixed
