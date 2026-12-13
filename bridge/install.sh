@@ -191,7 +191,12 @@ restore_old_units() {
   systemctl --user daemon-reload || true
   echo "kept the old unit ${OLD_UNITS[*]}" >&2
 }
-(( ${#OLD_UNITS[@]} == 0 )) || trap 'status=$?; (( status == 0 )) || restore_old_units; exit $status' EXIT
+restore_on_failure() {
+  local status=$?
+  (( status == 0 )) || restore_old_units
+  exit "$status"
+}
+(( ${#OLD_UNITS[@]} == 0 )) || trap restore_on_failure EXIT
 for old in "${OLD_UNITS[@]}"; do
   link=$(wants_link "$old")
   if [[ -L $link && $link -ef $old ]]; then
