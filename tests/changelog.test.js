@@ -80,6 +80,19 @@ test("malformed fragments fail without printing ok", () => {
   fails({ "12-fix.md": "### Fixed\n- Reference (#12) then\n  more text.\n" }, /does not end with its issue/)
   fails({ "12-fix.md": "### Misc\n- A thing (#12).\n" }, /only ### headings/)
   fails({ "12-fix.md": "### Fixed\n" }, /no entry/)
+  fails({ "12-fix.md": "### Fixed\n" }, /line 1: the ### heading has no entry/)
   // One bad fragment fails the run even when another is fine.
   fails({ "12-fix.md": "### Fixed\n- Fine (#12).\n", "13-bad.md": "### Fixed\n- Bad (#12).\n" }, /13-bad.md/)
+})
+
+test("every section heading needs an entry", () => {
+  fails({ "12-fix.md": "### Fixed\n- A thing (#12).\n\n### Breaking\n" }, /line 4: the ### heading has no entry/)
+  fails({ "12-fix.md": "### Fixed\n- A thing (#12).\n### Breaking" }, /line 3: the ### heading has no entry/)
+  fails({ "12-fix.md": "### Breaking\n\n### Fixed\n- A thing (#12).\n" }, /line 1: the ### heading has no entry/)
+  passes({ "12-fix.md": "### Fixed\n- A thing (#12).\n\n### Breaking\n- Another (#12).\n" })
+})
+
+test("dot-files are checked against the name rule", () => {
+  fails({ ".12-fix.md": "### Fixed\n- A thing (#12).\n" }, /\.12-fix\.md: name must be/)
+  fails({ ".hidden": "" }, /name must be/)
 })
